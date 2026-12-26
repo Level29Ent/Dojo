@@ -1,3 +1,4 @@
+import { onBackground, isBackground } from "./mobile-lifecycle";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -19,6 +20,20 @@ export function TrainingGame({ strength, avatar, onDone, fighterName = "Your fig
   const impactTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (impactTimer.current) clearTimeout(impactTimer.current); }, []);
   const [ready, setReady] = useState(automatic);
+
+ useEffect(() => {
+   let since: number | null = null;
+   const off = onBackground(() => { if (since === null) since = performance.now(); });
+   const resume = () => {
+     if (!isBackground() && since !== null) {
+       started.current += performance.now() - since;
+       since = null;
+     }
+   };
+   document.addEventListener("dojo:foreground", resume);
+   return () => { off(); document.removeEventListener("dojo:foreground", resume); };
+ }, []);
+
   const attemptsRef = useRef(0);
   const [attempt, setAttempt] = useState(0);
   const [hits, setHits] = useState(0);

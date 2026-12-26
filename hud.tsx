@@ -11,6 +11,8 @@ import { NEW_RIVALS } from "./content-catalog";
 import { CinematicDojo, EnergyRibbons, ThreeHandsCrest } from "./cinematic-art";
 import "./cinematic-theme.css";
 import { createPortal } from "react-dom";
+import { MobileInfoLink } from "./mobile-info";
+import { BACK_EVENT, onBackground, registerAudio, isBackground } from "./mobile-lifecycle";
 const AcademyHall=lazy(()=>import("./academy-hall").then(m=>({default:m.AcademyHall})));
 const ChallengeDojo=lazy(()=>import("./challenge-dojo").then(m=>({default:m.ChallengeDojo})));
 import "./expansion.css";
@@ -86,9 +88,9 @@ const KEYS: Record<string, Move> = {
 
 function tone(freq: number, dur = 0.25, type: OscillatorType = "sine", vol = 0.15, slide = 0) {
   try {
-    if (getEffectsVolume() === 0) return;
+    if (getEffectsVolume() === 0 || isBackground()) return;
     const AC = window.AudioContext;
-    const ctx = ((tone as unknown as { ctx?: AudioContext }).ctx ??= new AC());
+    const ctx = ((tone as unknown as { ctx?: AudioContext }).ctx ??= registerAudio(new AC()));
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = type;
@@ -407,7 +409,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
   const pausedRef=useRef(false);
   const pauseCombat=()=>{pausedRef.current=true;combatTimers.current.pause();setCombatPaused(true);};
   const resumeCombat=()=>{pausedRef.current=false;combatTimers.current.resume();setCombatPaused(false);};
-  useEffect(()=>{if(!['intro','choose','clashIntro','clash','reveal','result'].includes(phase))return;const hide=()=>{if(document.hidden)pauseCombat();};document.addEventListener('visibilitychange',hide);return()=>document.removeEventListener('visibilitychange',hide);},[phase]);
+  useEffect(()=>{if(!['intro','choose','clashIntro','clash','reveal','result'].includes(phase))return;const hide=()=>{if(document.hidden)pauseCombat();};document.addEventListener('visibilitychange',hide);const off=onBackground(pauseCombat);return()=>{document.removeEventListener('visibilitychange',hide);off();};},[phase]);
   const later = (fn: () => void, ms: number) => { combatTimers.current.add(fn,ms); };
   useEffect(() => () => combatTimers.current.clear(), []);
 
@@ -601,6 +603,48 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
     fontFamily: "Georgia, serif", textAlign: "center", pointerEvents: "auto", animation: "phaseIn .45s ease-out",
   };
 
+  const backHandler = useRef<(e: Event) => void>(() => {});
+  backHandler.current = (e: Event) => {
+    const click = (...labels: string[]) => {
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")].reverse();
+      for (const label of labels) {
+        const button = buttons.find(b => !b.disabled && b.textContent?.trim() === label);
+        if (button) { button.click(); return true; }
+      }
+      return false;
+    };
+    if (document.querySelector(".orientation-notice")) { e.preventDefault(); return; }
+    let handled = true;
+    if (screen) {
+      if (!click("BACK TO AURAS", "BACK TO FRIENDS")) setScreen(null);
+    } else if (settingsOpen) setSettingsOpen(false);
+    else if (academyOpen) {
+      if (!click("PAUSE", "EXIT TO TRAINING HALL")) click("BACK TO DOJO");
+    } else if (challengeOpen) {
+      if (!click("PAUSE TRIAL", "RETURN TO CHALLENGE MENU")) click("BACK TO DOJO");
+    } else if (rescuePick && phase === "title") setRescuePick(false);
+    else if (showNotice && (phase === "title" || phase === "matchEnd" || phase === "champion")) {
+      dispatch({ type: "dojo.send", message: dismissNoticeMsg({ n: prof.last.n }) });
+    } else if (["intro", "choose", "clashIntro", "clash", "reveal", "result"].includes(phase)) {
+      if (!pausedRef.current) pauseCombat();
+    } else if (phase === "movie" || phase === "cutscene") click("PAUSE CUTSCENE");
+    else if (phase === "pots") setPhase("title");
+    else if (phase === "matchEnd" || phase === "champion") returnToDojo();
+    else if (phase === "loserTraining" || (phase === "title" && (prof.lossTrainingPending > 0 || trainingDue(prof)))) {
+      // Mandatory training must be completed; do not exit or skip it.
+    } else if (phase === "finisher") {
+      // Let the short finisher complete normally.
+    } else if (phase === "title" && prof.freeBoxes > 0) {
+      // Keep the pending reward visible.
+    } else handled = false;
+    if (handled) e.preventDefault();
+  };
+  useEffect(() => {
+    const listener = (e: Event) => backHandler.current(e);
+    document.addEventListener(BACK_EVENT, listener);
+    return () => document.removeEventListener(BACK_EVENT, listener);
+  }, []);
+
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: "#000" }}>
     <div className="cinematic-stage" style={{ position: "absolute", left: 0, top: 0, width: size.w / scale, height: size.h / scale, transform: `scale(${scale})`, transformOrigin: "top left", overflow: "hidden", fontFamily: "Georgia, serif", color: "#fff6dc", userSelect: "none" }}>
@@ -786,6 +830,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
           <EquippedFriend p={prof}/>
           <div className="title-profile"><ProfileBar p={prof}/></div>
           <MenuRow onOpen={setScreen} />
+          <MobileInfoLink />
           <div className="title-actions"><button onClick={() => setAcademyOpen(true)}>TRAINING HALL</button><button onClick={() => { sfx.gong(); begin("ladder", 0); }}>ENTER THE DOJO</button></div>
           <div className="title-actions">
             <button onClick={() => begin("tower",0)}>ENDLESS TOWER (best {prof.stats.tower})</button>

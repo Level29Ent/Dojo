@@ -1,3 +1,18 @@
+# Level 29 Entertainment mobile release
+
+This fork packages Dojo of the Three Hands as a **$0.99 paid, ad-free, offline** game for iOS and Android.
+
+Created by Demonica Farr, Published by Level 29 Entertainment
+
+- App ID: com.level29ent.dojothreehands
+- Build and sync both native projects: npm run sync:mobile
+- iOS: open ios/App/App.xcodeproj in Xcode on macOS.
+- Android: run ./gradlew bundleDebug in android/. For a signed release, set DOJO_ANDROID_KEYSTORE, DOJO_ANDROID_KEYSTORE_PASSWORD, DOJO_ANDROID_KEY_ALIAS, and DOJO_ANDROID_KEY_PASSWORD, then run ./gradlew bundleRelease.
+- Store artwork: store-assets/. Regenerate with python3 scripts/generate-store-assets.py (requires Pillow).
+- Privacy and support: available inside the game and in public/privacy.html. Host this page at a public HTTPS URL for the store listings.
+
+See [Mobile release](docs/MOBILE-RELEASE.md) for release steps. The original web repository is icfuture3-jpg/Dojo.
+
 # Dojo of the Three Hands
 
 The standalone React/Vite version of the live single-player game.
@@ -49,7 +64,7 @@ npm run package:itch
 
 Upload **artifacts/dojo-itch.zip**, not the repository or a ZIP of the enclosing folder. Its `index.html` is at the root; Vite uses relative asset paths for itch.io's subdirectory. The exporter packages each compiled file once, rejects duplicate filenames/content, checks entry-page assets, and excludes source, tests, node_modules and original-runtime exports. `artifacts/dojo-itch.zip.sha256` records its checksum. Do not extract and re-ZIP the enclosing directory.
 
-On itch.io use the HTML game upload and mark the ZIP as playable in the browser. Preview the uploaded game in the actual embed before publishing; this repository cannot upload to your itch.io account. See https://itch.io/docs/creators/html5 . Existing HTTPS Google Tag Manager/AdSense scripts and optional support link are unchanged; external service configuration/approval is not included in this release.
+On itch.io use the HTML game upload and mark the ZIP as playable in the browser. Preview the uploaded game in the actual embed before publishing; this repository cannot upload to your itch.io account. See https://itch.io/docs/creators/html5 . This release contains no advertising, analytics, or external payment links.
 
 Build/test success does not verify every mode, physical mobile device, browser or external service. Saves are local to each browser and origin: Vercel progress does not automatically transfer to the itch.io embed. This build does not add save import or cloud accounts. Do not advertise real-device testing until performed. Publishing a source PR does not update production automatically until merged.
 

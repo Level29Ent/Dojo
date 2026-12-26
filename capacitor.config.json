@@ -1,0 +1,19 @@
+{
+  "appId": "com.level29ent.dojothreehands",
+  "appName": "Dojo of the Three Hands",
+  "webDir": "dist",
+  "backgroundColor": "#2b1a10",
+  "loggingBehavior": "none",
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "backgroundColor": "#2b1a10",
+    "webContentsDebuggingEnabled": false,
+    "preferredContentMode": "mobile"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#2b1a10"
+  }
+}

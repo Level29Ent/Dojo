@@ -1,3 +1,4 @@
+import { onBackground } from "./mobile-lifecycle";
 import { createRunId } from "./run-id";
 import { Coin } from "./catalog-art";
 import { CONTENT, NEW_RIVALS, EVENT_IDS, scheduledEvent, type ContentId } from "./content-catalog";
@@ -32,7 +33,9 @@ export function ChallengeDojo({ p, dispatch, onExit, fighter }: {
     const timeout = setTimeout(() => sender.current({ action: 'throw', id, turn, move: null }), Math.max(0, run.deadline - Date.now()));
     const visibility = () => { if (document.hidden) sender.current({ action: 'pause', id }); };
     document.addEventListener('visibilitychange', visibility);
-    return () => { clearTimeout(timeout); document.removeEventListener('visibilitychange', visibility); };
+    const backgroundPause = () => sender.current({ action: 'pause', id });
+    const offBackground = onBackground(backgroundPause);
+    return () => { clearTimeout(timeout); document.removeEventListener('visibilitychange', visibility); offBackground(); };
   }, [run?.id, run?.turn, run?.phase, run?.deadline]);
   useEffect(() => {
     if (!run || page !== 'run' || run.phase !== 'select') return;

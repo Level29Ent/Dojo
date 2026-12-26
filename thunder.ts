@@ -1,4 +1,5 @@
 import { getEffectsVolume } from './music';
+import { isBackground, registerAudio } from './mobile-lifecycle';
 
 /** Prepare on opening the finisher (a user gesture); strike at its footfall. */
 export function prepareThunder() {
@@ -11,14 +12,14 @@ export function prepareThunder() {
  };
  try {
   if (getEffectsVolume() > 0) {
-   ctx = new window.AudioContext();
+   ctx = registerAudio(new window.AudioContext());
    void ctx.resume().catch(dispose);
   }
  } catch { dispose(); }
  return {
   strike() {
    const volume = getEffectsVolume();
-   if (!ctx || disposed || volume === 0) return;
+   if (!ctx || disposed || volume === 0 || isBackground()) return;
    try {
     const t = ctx.currentTime;
     // Low-passed noise supplies the crack/rolling thunder; a falling bass adds weight.

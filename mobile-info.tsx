@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { BACK_EVENT, INFO_EVENT } from "./mobile-lifecycle";
+
+export const CREDIT = "Created by Demonica Farr, Published by Level 29 Entertainment";
+
+export function MobileInfoLink() {
+  return (
+    <footer className="mobile-info-footer">
+      <button type="button" onClick={() => document.dispatchEvent(new Event(INFO_EVENT))}>
+        PRIVACY POLICY &amp; SUPPORT
+      </button>
+      <p>{CREDIT}</p>
+    </footer>
+  );
+}
+
+export function MobileInfoDialog() {
+  const [open, setOpen] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const show = () => setOpen(true);
+    document.addEventListener(INFO_EVENT, show);
+    return () => document.removeEventListener(INFO_EVENT, show);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const back = (e: Event) => { e.preventDefault(); setOpen(false); };
+    const key = (e: KeyboardEvent) => {
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") { e.preventDefault(); setOpen(false); }
+      if (e.key === "Tab" && panelRef.current) {
+        const items = [...panelRef.current.querySelectorAll<HTMLElement>("button, a[href]")];
+        const first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+      }
+    };
+    document.addEventListener(BACK_EVENT, back, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener(BACK_EVENT, back, true);
+      window.removeEventListener("keydown", key, true);
+      previous?.focus?.();
+    };
+  }, [open]);
+
+  if (!open) return null;
+  return createPortal(
+    <section ref={panelRef} className="mobile-info-dialog" role="dialog" aria-modal="true" aria-labelledby="mobile-info-title">
+      <div className="mobile-info-content">
+        <header>
+          <h1 id="mobile-info-title">Privacy Policy &amp; Support</h1>
+          <button ref={closeRef} type="button" onClick={() => setOpen(false)}>CLOSE</button>
+        </header>
+        <p>Effective December 26, 2026</p>
+        <h2>Privacy Policy</h2>
+        <p>Dojo of the Three Hands does not collect personal data. It has no ads, analytics, tracking, user accounts, or in-app purchases. The game plays fully offline.</p>
+        <h2>Saved progress</h2>
+        <p>Your fighter name, character, settings, and progress are stored only on this device in local app or browser storage. We do not upload this data. To delete it, uninstall the app, clear the app's data in your device settings, or clear this site's data in your browser. Deleting saved data cannot be undone.</p>
+        <h2>Purchases</h2>
+        <p>The mobile game is a one-time purchase through the Apple App Store or Google Play. The store processes the purchase under its own privacy policy. We do not receive your payment card details.</p>
+        <h2>Children</h2>
+        <p>The game does not collect personal data from any player, including children.</p>
+        <h2>Support</h2>
+        <p>For help with the game, privacy questions, or a problem with your purchase, contact <a href="mailto:admin@level29ent.com">admin@level29ent.com</a>. If you email us, we receive your email address and message and use them only to respond to your request. Contacting support requires an internet connection.</p>
+        <p>{CREDIT}</p>
+      </div>
+    </section>,
+    document.body
+  );
+}
+
+export function OrientationNotice() {
+  const [portrait, setPortrait] = useState(false);
+  useEffect(() => {
+    const update = () => {
+      const mobile = document.documentElement.classList.contains("dojo-native") ||
+        (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches && Math.min(window.innerWidth, window.innerHeight) <= 900);
+      setPortrait(mobile && window.innerHeight > window.innerWidth);
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+  useEffect(() => {
+    if (portrait) document.dispatchEvent(new Event("dojo:background"));
+  }, [portrait]);
+  if (!portrait) return null;
+  return createPortal(
+    <div className="orientation-notice" role="alertdialog" aria-modal="true" aria-label="Rotate your device">
+      <div aria-hidden="true" className="orientation-phone">↻</div>
+      <h1>Rotate your device</h1>
+      <p>Dojo of the Three Hands is played in landscape mode.</p>
+    </div>,
+    document.body
+  );
+}

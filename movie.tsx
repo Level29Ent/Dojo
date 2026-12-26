@@ -1,3 +1,4 @@
+import { onBackground } from "./mobile-lifecycle";
 import { EnergyRibbons } from "./cinematic-art";
 import { useEffect, useRef, useState, createContext, useContext } from "react";
 import type { CSSProperties, ReactNode } from "react";
@@ -363,7 +364,7 @@ export function DojoMovie({ dojo, color, belt, onDone, shots: custom, label, me,
   const [reviewMs,setReviewMs]=useState<number|null>(null);
   const shotTime=useRef(0);
   const started=useRef(0);
-  useEffect(()=>{const hide=()=>{if(document.hidden)setPaused(true);};document.addEventListener('visibilitychange',hide);return()=>document.removeEventListener('visibilitychange',hide);},[]);
+  useEffect(()=>{const hide=()=>{if(document.hidden)setPaused(true);};document.addEventListener('visibilitychange',hide);const off=onBackground(()=>setPaused(true));return()=>{document.removeEventListener('visibilitychange',hide);off();};},[]);
   const done = useRef(onDone);
   done.current = onDone;
   useEffect(()=>{shotTime.current=0;},[i]);

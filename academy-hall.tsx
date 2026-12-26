@@ -1,3 +1,4 @@
+import { onBackground } from "./mobile-lifecycle";
 import { createRunId } from "./run-id";
 import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -19,7 +20,7 @@ export function AcademyHall({p,dispatch,onExit,onSound,fighter}:{p:Profile;dispa
  const act=(action:string,extra:Record<string,unknown>={})=>{if(r)send({action,id:r.id,turn:r.turn,...extra});};
  const start=(game:AcademyId)=>send({action:'start',id:createRunId(),game,difficulty:1,playImmediately:true});
  useEffect(()=>{if(!r)return;const id=setInterval(()=>{setClock(Date.now());act('tick');},100);return()=>clearInterval(id);},[r?.id,r?.turn,r?.phase]);
- useEffect(()=>{const hide=()=>{if(document.hidden&&r&&['play','watch','review'].includes(r.phase))act('pause');};document.addEventListener('visibilitychange',hide);return()=>document.removeEventListener('visibilitychange',hide);},[r?.id,r?.turn,r?.phase]);
+ useEffect(()=>{const hide=()=>{if(document.hidden&&r&&['play','watch','review'].includes(r.phase))act('pause');};document.addEventListener('visibilitychange',hide);const off=onBackground(()=>{if(r&&['play','watch','review'].includes(r.phase))act('pause');});return()=>{document.removeEventListener('visibilitychange',hide);off();};},[r?.id,r?.turn,r?.phase]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||(e.target as HTMLElement)?.matches?.('input,select,textarea'))return;
  const index=['1','2','3'].indexOf(e.key);const hand=index>=0?MOVES[index]:({r:'rock',p:'paper',s:'scissors'} as const)[e.key.toLowerCase() as 'r'|'p'|'s'];
  if(r?.phase==='play'&&(hand||e.code==='Space')){e.preventDefault();act('answer',{hand:hand??'hold'});if(p.audio.sfx>0)onSound();}

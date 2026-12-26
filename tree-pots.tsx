@@ -1,3 +1,4 @@
+import { onBackground, isBackground } from "./mobile-lifecycle";
 import { createPortal } from "react-dom";
 import { potMotion, MOTION_MS, CONTACT } from "./pot-motion";
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -32,6 +33,19 @@ export function TreePots({avatar,best,onSave,onExit}:{avatar:ReactNode;best:Reco
  },[busy,mode,action]);
 
  const pos=useRef(0),epoch=useRef(performance.now()),lock=useRef(false),timer=useRef<ReturnType<typeof setTimeout>|null>(null),reported=useRef(false);
+
+ useEffect(() => {
+   let since: number | null = null;
+   const off = onBackground(() => { if (since === null) since = performance.now(); });
+   const resume = () => {
+     if (!isBackground() && since !== null) {
+       epoch.current += performance.now() - since;
+       since = null;
+     }
+   };
+   document.addEventListener("dojo:foreground", resume);
+   return () => { off(); document.removeEventListener("dojo:foreground", resume); };
+ }, []);
  useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
  useEffect(()=>{
   if(!started||attempt>=5||busy)return;

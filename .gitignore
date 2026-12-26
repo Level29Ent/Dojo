@@ -4,3 +4,8 @@ artifacts/
 .vercel/
 .env
 .env.*
+
+# Signing credentials
+*.jks
+*.keystore
+keystore.properties

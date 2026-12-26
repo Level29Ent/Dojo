@@ -1,3 +1,4 @@
+import { isBackground, registerAudio } from "./mobile-lifecycle";
 // Tiny synthesized dojo soundtrack: taiko-style drums and a pentatonic flute line.
 // Tempo rises with intensity (0..1).
 
@@ -6,6 +7,7 @@ const M = { ctx: null as AudioContext | null, timer: 0, step: 0, intensity: 0, m
 const FLUTE = [293.66, 329.63, 392, 440, 523.25, 587.33];
 
 function play(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0): void {
+  if (isBackground()) return;
   if (!M.ctx || M.muted || M.volume === 0) return;
   const o = M.ctx.createOscillator();
   const g = M.ctx.createGain();
@@ -42,7 +44,7 @@ function tick(): void {
 export function startMusic(): void {
   if (M.started) return;
   try {
-    M.ctx = new window.AudioContext();
+    M.ctx = registerAudio(new window.AudioContext());
     const context = M.ctx;
     void context.resume().catch(() => {
       // Ignore a late failure from a context already replaced or stopped.

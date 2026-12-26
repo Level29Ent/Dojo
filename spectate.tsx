@@ -1,3 +1,4 @@
+import { onBackground } from "./mobile-lifecycle";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { MOVES, MOVE_ICON, TOWER_POOL, WINS_NEEDED, beats, type Move } from "./rps";
@@ -35,7 +36,7 @@ export function Spectate({ fighters, render, onDone, onExit }: {
   const [moves, setMoves] = useState<[Move | null, Move | null]>([null, null]);
   const [over, setOver] = useState(false);
   const [paused, setPaused] = useState(false);
-  useEffect(() => { const hide = () => { if(document.hidden) setPaused(true); }; document.addEventListener('visibilitychange',hide); return()=>document.removeEventListener('visibilitychange',hide); },[]);
+  useEffect(() => { const hide = () => { if(document.hidden) setPaused(true); }; document.addEventListener('visibilitychange',hide); const off=onBackground(()=>setPaused(true)); return()=>{document.removeEventListener('visibilitychange',hide);off();}; },[]);
   const scoreRef = useRef<[number, number]>([0, 0]);
   const reported = useRef(false);
 
