@@ -23,6 +23,8 @@ html.dojo-native button { touch-action: manipulation; }
 .cinematic-movie { box-sizing: border-box; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .mobile-info-footer { width: 100%; padding: 8px 0 12px; text-align: center; color: #e5d8bb; font: 14px/1.5 system-ui, sans-serif; }
 .mobile-info-footer p { margin: 8px 0 0; }
+.mobile-info-footer .mobile-info-more-games { display: inline-block; margin: 8px 0 0 8px; padding: 4px 10px; border: 1px solid #8e7040; border-radius: 6px; color: #f5c451; font-size: 11px; letter-spacing: .04em; text-decoration: none; }
+.mobile-info-footer .mobile-info-more-games:hover, .mobile-info-footer .mobile-info-more-games:focus-visible { background: rgba(245,196,81,.15); }
 .mobile-info-dialog {
   position: fixed; inset: 0; z-index: 2000; overflow-y: auto; box-sizing: border-box;
   padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));

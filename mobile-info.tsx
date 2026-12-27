@@ -10,6 +10,9 @@ export function MobileInfoLink() {
       <button type="button" onClick={() => document.dispatchEvent(new Event(INFO_EVENT))}>
         PRIVACY POLICY &amp; SUPPORT
       </button>
+      <a className="mobile-info-more-games" href="https://level29ent.com/beta" target="_blank" rel="noopener noreferrer">
+        MORE LEVEL 29 GAMES ↗
+      </a>
       <p>{CREDIT}</p>
     </footer>
   );
