@@ -48,6 +48,8 @@ import {
 } from "./rps";
 import { dayKey, findItem, levelInfo, parseProfile, peekCost, RANKS, rankIndex } from "./economy";
 import { MenuRow } from "./menu-row";
+import "./online-menu.css";
+import { OnlineDojo } from "./online-dojo";
 import type { Screen } from "./meta";
 const RewardPopup=lazy(()=>import("./meta").then(m=>({default:m.RewardPopup})));
 const CreatorPanel=lazy(()=>import("./meta").then(m=>({default:m.CreatorPanel})));
@@ -379,6 +381,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
   const guardRef = useRef(false);
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [screen, setScreen] = useState<Screen | null>(null);
+  const [onlineOpen, setOnlineOpen] = useState<"duel" | "leaderboard" | null>(null);
   const ladderLost = useRef(false);
   const trailed = useRef(false);
   const equipGi = findItem(prof.equip.gi);
@@ -996,7 +999,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
         <div className="mobile-countdown" aria-hidden="true"><i style={{width:(selecting ? Math.max(0,100*(1-elapsed/(phase==="clash"?1000:shootMs))) : 0)+"%"}}/></div>
         <div className="unified-touch-moves">{MOVES.map(m=><button key={m} aria-label={"Choose " + m} aria-pressed={pick===m} disabled={combatPaused || !selecting || (mode==="daily" && m===dailyBan())} onClick={()=>selectMove(m)}>{MOVE_ICON[m]} {m.toUpperCase()}</button>)}</div>
       </section>,document.body)}
-      {phase === "title" && !academyOpen && !challengeOpen && !settingsOpen && !screen && !rescuePick && prof.lossTrainingPending === 0 && !trainingDue(prof) && prof.freeBoxes === 0 && createPortal(
+      {phase === "title" && !onlineOpen && !academyOpen && !challengeOpen && !settingsOpen && !screen && !rescuePick && prof.lossTrainingPending === 0 && !trainingDue(prof) && prof.freeBoxes === 0 && createPortal(
         <section className="expansion-screen cinematic-main-menu dojo-home" style={{zIndex:200}} aria-label="Dojo main menu"><div className="title-illustration"><CinematicDojo/></div><div className="native-title dojo-home-grid">
           <aside className="dojo-home-left">
             <div className="dojo-brand"><ThreeHandsCrest/><h1>DOJO OF THE THREE HANDS</h1></div>
@@ -1019,6 +1022,10 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
               <button className={savedMatch ? "" : "dojo-primary"} onClick={() => { sfx.gong(); if (!prof.dojo.tutorialDone && !readPref("dojo-tutorial-done-v1") && prof.stats.played === 0) { setTutorialOpen(true); setTutorialFight(true); } else begin("ladder", 0); }}>ENTER THE DOJO</button>
               <button onClick={() => { setTutorialFight(false); setTutorialOpen(true); }}>HOW TO PLAY</button>
             </div>
+            <div className="dojo-online-entry">
+              <button type="button" onClick={() => { sfx.gong(); setOnlineOpen("duel"); }}>ONLINE DUEL</button>
+              <button type="button" onClick={() => setOnlineOpen("leaderboard")}>GLOBAL LEADERBOARD</button>
+            </div>
             <div className="dojo-home-modes">
               <button onClick={() => setAcademyOpen(true)}>TRAINING HALL</button>
               <button onClick={() => begin("tower",0)}>ENDLESS TOWER (best {prof.stats.tower})</button>
@@ -1033,6 +1040,11 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
             </div>
           </div>
         </div></section>, document.body)}
+      {onlineOpen && <ScreenBoundary key="online" name="Online Dojo" onRecover={() => setOnlineOpen(null)}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Opening the online dojo…</section>,document.body)}>
+        <OnlineDojo initial={onlineOpen} look={playerLook} onExit={() => setOnlineOpen(null)} fighter={({self,look,move,state}) => self
+          ? <Fighter gi={prof.look.outfit === -1 ? equipGi : undefined} look={playerLook} color={myFig.color} belt="#ecf0f1" band={equipBand?.color} aura={equipAura?.color} skin={prof.equip.skin} move={move} state={state}/>
+          : <Fighter look={look} color={look && look.outfit >= 0 ? OUTFIT_COLORS[look.outfit] ?? "#a23b2a" : "#315e52"} belt="#202020" move={move} state={state} flip/>}/>
+      </Suspense></ScreenBoundary>}
       <ScreenBoundary key="academy" name="Training Hall" onRecover={() => { setAcademyOpen(false); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {academyOpen && <Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading Training Hall…</section>,document.body)}><AcademyHall p={prof} dispatch={dispatch} onExit={()=>setAcademyOpen(false)} onShop={()=>{setAcademyOpen(false);setScreen("shop");}} onSound={()=>sfx.gong()} fighter={master=>master==='self'?myFig.avatar:<Fighter look={MASTER_LOOKS.find(m=>m.name.endsWith(master))?.look} color={master==='Bao'?'#a52b27':'#317e96'} belt="#202020" move={null} state="idle"/>}/></Suspense>}
       </Suspense></ScreenBoundary>

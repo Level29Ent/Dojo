@@ -9,3 +9,6 @@ artifacts/
 *.jks
 *.keystore
 keystore.properties
+
+.cloudflare-build/
+.wrangler/

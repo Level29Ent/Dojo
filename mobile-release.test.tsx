@@ -64,7 +64,7 @@ it('shows creator credit and opens privacy and support from the main menu', asyn
   expect(document.body.textContent).toContain(CREDIT);
   await click('PRIVACY POLICY & SUPPORT');
   const dialog = document.querySelector('[role="dialog"]');
-  expect(dialog?.textContent).toContain('does not collect personal data');
+  expect(dialog?.textContent).toContain('Solo modes in Dojo of the Three Hands play fully offline');
   expect(dialog?.textContent).toContain('stored only on this device');
   expect(dialog?.querySelector('a')?.getAttribute('href')).toBe('mailto:admin@level29ent.com');
   await emit('backButton');
