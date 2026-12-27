@@ -68,6 +68,7 @@ it('handles rejected resume promises and ignores failures from replaced contexts
   class Blocked{constructor(){return rejected;}}
   vi.stubGlobal('window',{AudioContext:Blocked,setTimeout,clearTimeout});
   startMusic();await Promise.resolve();
-  expect(rejected.close).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
+  expect(rejected.close).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(1);
+ stopMusic();expect(rejected.close).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
  }finally{stopMusic();vi.useRealTimers();vi.unstubAllGlobals();}
 });

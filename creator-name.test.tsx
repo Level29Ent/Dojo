@@ -16,7 +16,7 @@ it('lets players rename through Create with Ranks removed and preserves saved pr
  let current=initial;const now=Date.UTC(2026,10,23);
  function Game(){const [p,setP]=useState(initial);const dispatch=(event:DojoEvent)=>event.message.send((kind,data)=>{setP(prev=>{current=applyAction(prev,kind,data,now);saveProfile(storage,current);return current;});});return <GameHud dispatch={dispatch} profileData={JSON.stringify(p)} boardData="[]" boardId="local"/>;}
  const el=document.createElement('main');document.body.append(el);root=createRoot(el);await act(()=>root!.render(<Game/>));
- async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text||b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());}
+ async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text||b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());await act(async()=>{await vi.dynamicImportSettled();});}
  expect([...document.querySelectorAll('button')].some(b=>b.textContent?.includes('RANKS'))).toBe(false);
  await click('CREATE');
  const input=document.querySelector<HTMLInputElement>('[aria-label="Fighter name"]');expect(input).not.toBeNull();

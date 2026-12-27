@@ -10,8 +10,8 @@ vi.mock('./movie',()=>({CutScene:({onDone}:{onDone():void})=><button onClick={on
 let root:Root|undefined;
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 afterEach(async()=>{if(root)await act(()=>root!.unmount());root=undefined;document.body.innerHTML='';vi.restoreAllMocks();vi.useRealTimers();});
-async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());}
-async function mount(aura:string,roll=.1){
+async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());  if(document.querySelector('[aria-label="How to play"]')){    const press=async(sel:string)=>{const el=document.querySelector<HTMLButtonElement>(sel);if(el)await act(()=>el.click());};    await press('[aria-label="Tutorial paper"]');    const got=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='GOT IT');if(got)await act(()=>got.click());    const start=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='START FIRST FIGHT');if(start)await act(()=>start.click());  }  await act(async()=>{await vi.dynamicImportSettled();});}
+async function mount(aura:string,roll=.9){
  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','Date','performance']});vi.spyOn(Math,'random').mockReturnValue(roll);
  Object.defineProperty(window,'innerWidth',{configurable:true,value:1280});Object.defineProperty(window,'innerHeight',{configurable:true,value:800});
  const dispatch=vi.fn(),profile=applyLogin(parseProfile({}),Date.now());profile.seenNotice=profile.last.n;profile.owned.push(aura);profile.equip.aura=aura;
@@ -38,7 +38,7 @@ it('No Aura stays clear on a win',async()=>{
  await act(async()=>{await Promise.resolve();});await click('FINISH STORY');expect(document.querySelector('.victory-aura-fighter .named-aura')).toBeNull();
 });
 it('an equipped aura does not show a themed victory effect on defeat',async()=>{
- await mount('aura-new-0',.9);await click('ENDLESS TOWER');await act(()=>vi.advanceTimersByTime(1700));
+ await mount('aura-new-0',.5);await click('ENDLESS TOWER');await act(()=>vi.advanceTimersByTime(1700));
  for(let i=0;i<3;i++){await click('ROCK [1]');await act(()=>vi.advanceTimersByTime(6640));await act(()=>vi.advanceTimersByTime(300));expect(document.querySelector('.victory-aura-fighter .named-aura')).toBeNull();await act(()=>vi.advanceTimersByTime(1900));}
  await act(async()=>{await Promise.resolve();});await click('FINISH STORY');expect(document.querySelector('[aria-label="Your victorious fighter and equipped aura"]')).toBeNull();
 });

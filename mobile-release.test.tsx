@@ -78,7 +78,7 @@ it('navigates back through menus and minimizes only from the main menu', async (
   expect(document.querySelector('[aria-label="Audio settings"]')).not.toBeNull();
   await emit('backButton');
   expect(document.querySelector('[aria-label="Audio settings"]')).toBeNull();
-  await click('TREE POT CHALLENGE — 3 MODES');
+  await click('TREE POT CHALLENGE');
   await emit('backButton');
   expect(document.querySelector('[aria-label="Dojo main menu"]')).not.toBeNull();
   expect(mocks.minimizeApp).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ it('suspends audio and pauses the game when the native app backgrounds', async (
   registerAudio(audio as unknown as AudioContext);
   const paused = vi.fn();
   document.addEventListener('dojo:background', paused);
-  await click('TREE POT CHALLENGE — 3 MODES');
+  await click('TREE POT CHALLENGE');
   await emit('appStateChange', { isActive: false });
   expect(isBackground()).toBe(true);
   expect(audio.suspend).toHaveBeenCalledTimes(1);

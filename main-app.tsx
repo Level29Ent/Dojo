@@ -5,7 +5,11 @@ import { loadSave, saveProfile, SAVE_KEY, type SaveStorage } from './saves';
 import type { DojoEvent } from './net';
 import { installMobileLifecycle } from './mobile-lifecycle';
 import { MobileInfoDialog, OrientationNotice } from './mobile-info';
+import { ScreenBoundary } from './error-boundary';
+import { clearMatch } from './match-save';
+import type { Profile } from './economy';
 import './mobile.css';
+import './upgrade.css';
 
 function browserStorage(): SaveStorage | null {
   try {
@@ -70,15 +74,34 @@ export function App() {
   const board = [{ id: 'local', name: profile.name || 'You (this device)', rp: profile.rp, wins: profile.stats.won, losses: Math.max(0, profile.stats.played - profile.stats.won) }];
   const warning = saveError || loaded.warning;
   useEffect(() => installMobileLifecycle(), []);
+  useEffect(() => {
+    const refresh = () => dispatch({ type: 'dojo.send', message: { send: s => s('refreshDay', {}) } });
+    const timer = window.setInterval(refresh, 30000);
+    document.addEventListener('dojo:foreground', refresh);
+    const imported = (event: Event) => {
+      if (conflictRef.current || !canSave) return;
+      const next = (event as CustomEvent<Profile>).detail;
+      clearMatch();
+      setProfile(next);
+    };
+    document.addEventListener('dojo:import-save', imported);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('dojo:foreground', refresh);
+      document.removeEventListener('dojo:import-save', imported);
+    };
+  }, [dispatch, canSave]);
 
   return (
     <>
+      <ScreenBoundary name="Game" onRecover={() => window.location.reload()}>
       <GameHud
         dispatch={dispatch}
         profileData={JSON.stringify(profile)}
         boardData={JSON.stringify(board)}
         boardId="local"
       />
+      </ScreenBoundary>
 
       <MobileInfoDialog />
       <OrientationNotice />

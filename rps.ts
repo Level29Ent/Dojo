@@ -154,3 +154,21 @@ export function towerRival(floor: number): Rival {
   const base = TOWER_POOL[f % TOWER_POOL.length]!;
   return base;
 }
+
+/** A false tell always points to a different legal hand, so the stated reliability is exact. */
+export function makeCombatTell(rival: Rival, actual: Move, rnd: () => number, banned?: Move): { text: string; hint: Move } {
+  const honest = rnd() < rival.tellHonesty;
+  let hint = actual;
+  if (!honest) {
+    const others = MOVES.filter(m => m !== actual && m !== banned);
+    if (others.length) hint = others[Math.min(others.length - 1, Math.floor(rnd() * others.length))]!;
+  }
+  const lines = TELLS[hint];
+  return { hint, text: lines[Math.min(lines.length - 1, Math.floor(rnd() * lines.length))]! };
+}
+
+export function tellDescription(rival: Rival): string {
+  const pct = Math.round(rival.tellHonesty * 100);
+  if (rival.tellHonesty < .5) return rival.name + " usually bluffs: only " + pct + "% of tells are true.";
+  return rival.name + "'s tells are true " + pct + "% of the time.";
+}

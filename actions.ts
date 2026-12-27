@@ -4,6 +4,8 @@ import { checkExpansionAchievements } from "./expansion-achievements";
 import { applyChallenge } from "./challenges";
 import { z } from 'zod';
 import * as economy from './economy';
+import { emptyDetails, recordProgress } from './dojo-progress';
+import { RIVALS, TOWER_POOL } from './rps';
 import type { Profile } from './economy';
 
 const identity = z.object({ completionId: z.string().trim().min(1).max(160) });
@@ -33,8 +35,28 @@ function applyActionResult(previous: Profile, kind: string, raw: unknown, now: n
     const eligible = kind === 'matchDone' || (result.data as economy.ModeResult).mode !== 'spectate';
     // Commit the completion, box/loss entitlement, and training counter together.
     if(eligible) economy.recordMatchStreak(next,result.data.won);
+    let progressed = next;
+    if (eligible) {
+      const data = result.data;
+      const won = kind === 'matchDone' ? (data as economy.MatchResult).won && (data as economy.MatchResult).roundsWon === 3 : data.won;
+      const forfeited = (raw as { forfeited?: boolean }).forfeited === true;
+      const rival = data.rivalName ?? (kind === 'matchDone'
+        ? RIVALS[(data as economy.MatchResult).rival]?.name ?? 'Master'
+        : TOWER_POOL[(data as economy.ModeResult).floor % TOWER_POOL.length]?.name ?? 'Master');
+      const details = data.details ?? { ...emptyDetails(), roundsWon: kind === 'matchDone' ? (data as economy.MatchResult).roundsWon : (won ? 3 : 0) };
+      const recorded = recordProgress(next.dojo, next.dayKey, next.weekKey, { won, rival, details, forfeited });
+      const consolation = !won && !forfeited && kind === 'matchDone' ? 10 : 0;
+      progressed = {
+        ...next, dojo: recorded.progress,
+        coins: next.coins + recorded.coins,
+        xp: next.xp + recorded.xp + consolation,
+      };
+      const extra = [...recorded.lines];
+      if (consolation) extra.push('+10 XP for finishing the match');
+      if (extra.length) progressed.last = { ...next.last, lines: [...next.last.lines, ...extra] };
+    }
     const completed = {
-      ...next,
+      ...progressed,
       completedResults: [...previous.completedResults, id.data.completionId],
       training: { ...next.training, matches: next.training.matches + Number(eligible) },
       freeBoxes: next.freeBoxes + Number(eligible && result.data.won),
@@ -43,6 +65,17 @@ function applyActionResult(previous: Profile, kind: string, raw: unknown, now: n
     return eligible && !result.data.won ? completed : checkExpansionAchievements(completed);
   }
   switch (kind) {
+    case 'refreshDay': {
+      return previous.dayKey < economy.dayKey(now) ? economy.applyLogin(previous, now) : previous;
+    }
+    case 'tutorialDone': {
+      return previous.dojo.tutorialDone ? previous : { ...previous, dojo: { ...previous.dojo, tutorialDone: true } };
+    }
+    case 'skipTraining': {
+      const p = previous;
+      if (!p.lossTrainingPending && !economy.trainingDue(p)) return p;
+      return { ...p, lossTrainingPending: 0, training: { ...p.training, completed: Math.max(p.training.completed, Math.floor(p.training.matches / 3)) } };
+    }
     case 'dismissNotice': {
       const r = z.object({ n: z.number().int().positive() }).safeParse(raw);
       return r.success && r.data.n === previous.last.n && r.data.n > previous.seenNotice

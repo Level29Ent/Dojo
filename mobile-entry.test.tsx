@@ -4,6 +4,7 @@ import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {GameHud} from './hud';
 import {parseProfile} from './economy';
+import {finishTutorialIfOpen} from './test-tutorial';
 let root:Root|undefined;
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 afterEach(async()=>{if(root)await act(()=>root!.unmount());root=undefined;document.body.innerHTML='';vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTimers();});
@@ -19,6 +20,7 @@ async function mount(dispatch=vi.fn()){
 async function click(label:string){
  const button=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(label));
  expect(button,label).toBeDefined();await act(()=>button!.click());
+ await finishTutorialIfOpen();
  await act(async()=>{await vi.dynamicImportSettled();});
 }
 it('starts the ladder when randomUUID is unavailable on an older browser',async()=>{
@@ -69,4 +71,14 @@ it('keeps pause reachable at native phone size during the match intro and countd
  expect(pause).toBeDefined();expect(pause!.closest('.cinematic-stage')).toBeNull();
  await click('PAUSE MATCH');expect(document.querySelector('[aria-label="Match paused"]')).not.toBeNull();
  await click('RESUME MATCH');expect(document.querySelector('[aria-label="Match paused"]')).toBeNull();
+});
+
+it('uses a portrait-fit arena and native scrollable creator controls on upright phones',async()=>{
+ await mount();
+ expect(document.querySelector('.cinematic-stage')?.getAttribute('data-portrait')).toBe('true');
+ await click('CREATE');
+ const model=document.querySelector('.creator-model');expect(model).not.toBeNull();
+ expect(model!.closest('.panel-content')?.closest('.cinematic-stage')).toBeNull();
+ expect(document.querySelector('.creator-options')).not.toBeNull();
+ expect(document.querySelector('.panel-header button')?.textContent).toContain('BACK');
 });

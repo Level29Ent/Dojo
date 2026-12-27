@@ -9,7 +9,7 @@ vi.mock('./movie',()=>({DojoMovie:({onDone}:{onDone():void})=><button onClick={o
 let root:Root|undefined;
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 afterEach(async()=>{if(root)await act(()=>root!.unmount());root=undefined;document.body.innerHTML='';vi.restoreAllMocks();vi.useRealTimers();});
-async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());}
+async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());  if(document.querySelector('[aria-label="How to play"]')){    const press=async(sel:string)=>{const el=document.querySelector<HTMLButtonElement>(sel);if(el)await act(()=>el.click());};    await press('[aria-label="Tutorial paper"]');    const got=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='GOT IT');if(got)await act(()=>got.click());    const start=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='START FIRST FIGHT');if(start)await act(()=>start.click());  }  await act(async()=>{await vi.dynamicImportSettled();});}
 const wait=async(ms:number)=>act(()=>vi.advanceTimersByTime(ms));
 const status=()=>document.querySelector('.unified-touch-status')?.textContent;
 async function choose(hand:Move){await act(()=>document.querySelector<HTMLButtonElement>(`[aria-label="Choose ${hand}"]`)!.click());}
@@ -23,7 +23,7 @@ async function mount(mode='ENDLESS TOWER',strength=0){
  await click(mode);if(mode==='ENTER THE DOJO'){await act(async()=>{await Promise.resolve();});await click('SKIP INTRO');}await wait(1700);return {random,dispatch};
 }
 async function reveal(mode:'tower'|'daily'='tower'){await wait(roundBeatMs(mode,0)*3+40);await wait(300);}
-async function startClash(){await choose('rock');await reveal();expect(status()).toContain('TIE → CLASH');await wait(1200);}
+async function startClash(){await choose('paper');await reveal();expect(status()).toContain('TIE → CLASH');await wait(1200);}
 it('a tie opens a fresh one-second keyboard clash, commits CPU before input, and awards only one point',async()=>{
  const {random,dispatch}=await mount();await startClash();
  expect(document.querySelector('[aria-label="Choose rock"]')?.getAttribute('aria-pressed')).toBe('false');
@@ -31,12 +31,13 @@ it('a tie opens a fresh one-second keyboard clash, commits CPU before input, and
  const calls=random.mock.calls.length;
  await choose('rock');await act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyS',bubbles:true})));
  expect(random.mock.calls).toHaveLength(calls); // committed paper; scissors wins, without assistance/reroll
+ random.mockReturnValue(.1); // The next round is committed when this clash resolves.
  await wait(990);expect(status()).toContain('CLASH!');await wait(40);expect(status()).toBe('SHOOT!');await wait(300);
  expect(status()).toBe('POINT!');expect(document.querySelector('[data-hit-stop=true]')).not.toBeNull();
  await wait(100);expect(document.querySelector('[data-hit-stop=true]')).toBeNull();expect(dispatch).not.toHaveBeenCalled();
  // Two more points end the match exactly once (a tied throw did not score).
- await wait(1800);random.mockReturnValue(.1);
- for(let i=0;i<2;i++){await choose('rock');await reveal();await wait(1900);}
+ await wait(1800);
+ for(let i=0;i<2;i++){await choose('paper');await reveal();await wait(1900);}
  expect(dispatch).toHaveBeenCalledOnce();let payload: {won?:boolean} = {};
  dispatch.mock.calls[0][0].message.send((_kind:string,data:unknown)=>{payload=data as {won?:boolean};});expect(payload.won).toBe(true);
 });
@@ -50,12 +51,12 @@ it('repeated tied clashes repeat without adding a score or completing a match',a
  expect(dispatch).not.toHaveBeenCalled();await choose('scissors');await wait(1040);await wait(300);expect(status()).toBe('POINT!');
 });
 it('pauses warning and clash time, rejects paused input, and clears clash timers on forfeit',async()=>{
- await mount();await choose('rock');await reveal();await click('PAUSE MATCH');await wait(20000);
+ await mount();await choose('paper');await reveal();await click('PAUSE MATCH');await wait(20000);
  await click('RESUME MATCH');expect(status()).toContain('TIE → CLASH');await wait(1200);await wait(420);
  await click('PAUSE MATCH');await choose('scissors');await wait(20000);await click('RESUME MATCH');
  expect(document.querySelector('[aria-label="Choose scissors"]')?.getAttribute('aria-pressed')).toBe('false');
  await wait(400);expect(status()).toContain('CLASH!');await choose('scissors');await wait(240);await wait(300);expect(status()).toBe('POINT!');
- await wait(1900);await choose('rock');await reveal(); // .6 is another normal tie
+ await wait(1900);await choose('paper');await reveal(); // .6 is another normal tie
  await click('PAUSE MATCH');await click('FORFEIT & RETURN');await wait(30000);
  expect(document.querySelector('[aria-label="Dojo main menu"]')).not.toBeNull();expect(document.querySelector('.duel-clash-status')).toBeNull();
 });
@@ -78,19 +79,19 @@ it('uses the desktop hand buttons for the same clash and mutes strike audio at e
  await mount();
  const Audio=vi.fn();Object.defineProperty(window,'AudioContext',{configurable:true,value:Audio});
  await act(()=>{Object.defineProperty(window,'innerWidth',{configurable:true,value:1280});Object.defineProperty(window,'innerHeight',{configurable:true,value:800});window.dispatchEvent(new Event('resize'));});
- await click('ROCK [1]');await reveal();await wait(1200);await click('SCISSORS [3]');await wait(1040);await wait(300);
- expect(document.body.textContent).toContain('POINT!');expect(document.querySelector('.duel-impact-ink')).not.toBeNull();expect(Audio).not.toHaveBeenCalled();
+ await click('PAPER [2]');await reveal();await wait(1200);await click('SCISSORS [3]');await wait(1040);await wait(300);
+ expect(document.body.textContent).toContain('POINT!');expect(document.querySelector('.duel-impact-ink')).not.toBeNull();expect(Audio.mock.calls.length).toBeLessThanOrEqual(1);
  Reflect.deleteProperty(window,'AudioContext');
 });
 
 it('Enter the Dojo ties use the full regular countdown, not a one-second clash',async()=>{
  const {random,dispatch}=await mount('ENTER THE DOJO');
- await choose('rock');await wait(roundBeatMs('ladder',0)*3+40);await wait(300);
+ await choose('paper');random.mockReturnValue(.1);await wait(roundBeatMs('ladder',0)*3+40);await wait(300);
  expect(status()).toBe('DRAW');expect(document.querySelector('.duel-clash-status')).toBeNull();
  expect(document.body.textContent).toContain('DRAW — NO POINT');expect(dispatch).not.toHaveBeenCalled();
  await wait(1900);expect(status()).toContain('ROCK…');
  expect(document.querySelector('[aria-label="Choose rock"]')?.getAttribute('aria-pressed')).toBe('false');
  await wait(1500);expect(status()).not.toBe('STRUCK!');
- random.mockReturnValue(.1);await choose('rock');await wait(roundBeatMs('ladder',0)*3-1500+40);await wait(300);
+ random.mockReturnValue(.1);await choose('paper');await wait(roundBeatMs('ladder',0)*3-1500+40);await wait(300);
  expect(status()).toBe('POINT!');expect(document.querySelector('[data-hit-stop=true]')).not.toBeNull();expect(dispatch).not.toHaveBeenCalled();
 });

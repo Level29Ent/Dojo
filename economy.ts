@@ -4,6 +4,7 @@ import { academyStateSchema, earnedMei, visibleAcademyIds } from "./academy-stat
 import { challengeStateSchema } from "./challenge-state";
 import { RESCUES } from "./rescue";
 import { z } from "zod";
+import { progressSchema, roundDetailsSchema } from "./dojo-progress";
 import { DEFAULT_LOOK, sanitizeLook, type Look } from "./look";
 
 // ---------- catalog ----------
@@ -276,6 +277,7 @@ const statsSchema = z.object({
   rescued: z.number().default(0),
 });
 export const profileSchema = z.object({
+  dojo: progressSchema,
   saveVersion: z.literal(4).default(4),
   challenges: challengeStateSchema,
   academy: academyStateSchema,
@@ -501,6 +503,8 @@ export function missionKey(p: Profile, ms: Mission): string {
 // ---------- actions ----------
 /** Roll over the day, week and season, and pay the daily login bonus. */
 export function applyLogin(input: Profile, now: number): Profile {
+  // Moving the device clock backward must not grant another day's rewards.
+  if (input.dayKey && dayKey(now) < input.dayKey) return clone(input);
   const p = clone(input);
   const lines: string[] = [];
   const today = dayKey(now);
@@ -543,12 +547,15 @@ export interface MatchResult {
   comeback: boolean;
   /** Won the final match having never lost a match this run. */
   perfectRun: boolean;
+  details?: import("./dojo-progress").RoundDetails;
+  rivalName?: string;
 }
 
 export const matchResultSchema = z.object({
   rival: z.number().int().min(0).max(3), won: z.boolean(),
   roundsWon: z.number().int().min(0).max(3), roundsLost: z.number().int().min(0).max(3),
   comeback: z.boolean(), perfectRun: z.boolean(),
+  details: roundDetailsSchema.optional(), rivalName: z.string().max(80).optional(),
 }).refine(r => r.won ? r.roundsWon === 3 && r.roundsLost < 3 : r.roundsLost === 3 && r.roundsWon < 3);
 
 export function applyMatch(input: Profile, r: MatchResult, now: number): Profile {
@@ -612,17 +619,22 @@ export interface ModeResult {
   floor: number;
   won: boolean;
   correct?: boolean;
+  details?: import("./dojo-progress").RoundDetails;
+  rivalName?: string;
+  day?: string;
+  forfeited?: boolean;
 }
 
 export const modeResultSchema = z.object({
   mode: z.enum(["tower", "daily", "spectate", "rescue"]),
-  floor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), won: z.boolean(), correct: z.boolean().optional(),
+  floor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), won: z.boolean(), correct: z.boolean().optional(), forfeited: z.boolean().optional(),
+  details: roundDetailsSchema.optional(), rivalName: z.string().max(80).optional(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export function applyMode(input: Profile, r: ModeResult, now: number): Profile | null {
   if (!modeResultSchema.safeParse(r).success || !Number.isFinite(now)) return null;
   const p = clone(input);
-  if (p.dayKey !== dayKey(now)) return applyMode(applyLogin(p, now), r, now);
+  if (p.dayKey < dayKey(now)) return applyMode(applyLogin(p, now), r, now);
   const lines: string[] = [];
   if (r.mode === "tower") {
     const f = Math.floor(r.floor);
@@ -656,12 +668,21 @@ export function applyMode(input: Profile, r: ModeResult, now: number): Profile |
     return p;
   }
   if (r.mode === "daily") {
+    // A match belongs to the day on which it started.
+    if (r.day && r.day < p.dayKey) {
+      if (r.won) grant(p, { coins: 30, gems: 0, xp: 25 }, lines);
+      else grant(p, { coins: 0, gems: 0, xp: 10 }, lines);
+      lines.push("This daily match started before the reset. Today's challenge is still available.");
+      notice(p, "Daily challenge", lines);
+      return p;
+    }
     if (p.dailyDone === p.dayKey) return null;
     const prevDaily = p.dailyDone;
     p.dailyDone = p.dayKey;
     if (!r.won) {
       p.dailyStreak = 0;
-      lines.push("Not today. The challenge comes back tomorrow.");
+      if (!(r as ModeResult & { forfeited?: boolean }).forfeited) grant(p, { coins: 5, gems: 0, xp: 10 }, lines);
+      lines.push("Practice again with Tower or the ladder. The daily challenge comes back tomorrow.");
       notice(p, "Daily challenge", lines);
       return p;
     }

@@ -10,7 +10,7 @@ vi.mock('./movie',async()=>{throw new Error('Failed to fetch dynamically importe
 let root:Root|undefined;
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 afterEach(async()=>{if(root)await act(()=>root!.unmount());root=undefined;document.body.innerHTML='';vi.restoreAllMocks();vi.useRealTimers();});
-async function click(label:string){const button=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(label));expect(button,label).toBeDefined();await act(()=>button!.click());}
+async function click(label:string){const button=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(label));expect(button,label).toBeDefined();await act(()=>button!.click());  if(document.querySelector('[aria-label="How to play"]')){    const press=async(sel:string)=>{const el=document.querySelector<HTMLButtonElement>(sel);if(el)await act(()=>el.click());};    await press('[aria-label="Tutorial paper"]');    const got=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='GOT IT');if(got)await act(()=>got.click());    const start=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='START FIRST FIGHT');if(start)await act(()=>start.click());  }  await act(async()=>{await vi.dynamicImportSettled();});}
 async function mountGame(){
  Object.defineProperty(window,'innerWidth',{configurable:true,value:390});Object.defineProperty(window,'innerHeight',{configurable:true,value:844});
  const el=document.createElement('main');document.body.append(el);
@@ -43,7 +43,7 @@ it('lets a player escape a pending download without reloading or losing the pare
 });
 
 it.each([true,false])('preserves match settlement and the next activity when the result cutscene fails (won=%s)',async won=>{
- vi.spyOn(Math,'random').mockReturnValue(.1);
+ vi.spyOn(Math,'random').mockReturnValue(.9);
  const {dispatch}=await mountGame();await click('ENTER THE DOJO');
  await act(async()=>{await vi.dynamicImportSettled();});
  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','Date','performance']});

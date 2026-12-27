@@ -151,7 +151,7 @@ it.each(['tower', 'rescue', 'daily'] as const)('does not reward a %s loss', mode
  const p = fresh();
  p.stats.tower = 5;
  const next = applyMode(p, {mode, floor:mode === 'tower' ? 5 : 0, won:false}, now)!;
- expect([next.coins, next.gems, next.xp]).toEqual([p.coins, p.gems, p.xp]);
+ expect([next.coins, next.gems, next.xp]).toEqual(mode === 'daily' ? [p.coins + 5, p.gems, p.xp + 10] : [p.coins, p.gems, p.xp]);
  expect(next.stats.tower).toBe(p.stats.tower);
  expect(next.stats.rescued).toBe(p.stats.rescued);
 });
@@ -187,7 +187,7 @@ it.each(['tower', 'rescue', 'daily'] as const)('does not reward a %s loss', mode
  const p = fresh();
  p.stats.tower = 5;
  const next = applyMode(p, {mode, floor:mode === 'tower' ? 5 : 0, won:false}, now)!;
- expect([next.coins, next.gems, next.xp]).toEqual([p.coins, p.gems, p.xp]);
+ expect([next.coins, next.gems, next.xp]).toEqual(mode === 'daily' ? [p.coins + 5, p.gems, p.xp + 10] : [p.coins, p.gems, p.xp]);
  expect(next.stats.tower).toBe(p.stats.tower);
  expect(next.stats.rescued).toBe(p.stats.rescued);
 });

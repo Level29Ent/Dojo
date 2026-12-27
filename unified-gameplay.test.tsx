@@ -18,11 +18,13 @@ async function mount(){
 }
 const choose=async(m:string)=>act(()=>document.querySelector<HTMLButtonElement>(`[aria-label="Choose ${m}"]`)!.click());
 async function resolve(){await act(()=>vi.advanceTimersByTime(roundBeatMs('tower',0)*3+40));await act(()=>vi.advanceTimersByTime(350));}
-it.each([{roll:.1,result:'POINT!'},{roll:.525,result:'POINT!'},{roll:.9,result:'STRUCK!'}])('assists the first choice with real controls ($roll)',async({roll,result})=>{
- vi.spyOn(Math,'random').mockReturnValue(roll);await mount();await choose('rock');await resolve();expect(document.querySelector('.unified-touch-status')?.textContent).toBe(result);
+it.each([{roll:.1,result:'STRUCK!'},{roll:.525,result:'STRUCK!'},{roll:.9,result:'POINT!'}])('commits the opponent hand before the first choice ($roll)',async({roll,result})=>{
+ vi.spyOn(Math,'random').mockReturnValue(roll);await mount();
+ expect(document.querySelector('[aria-label="Opponent tell"]')).not.toBeNull();
+ await choose(roll===.1?'scissors':roll===.525?'rock':'rock');await resolve();expect(document.querySelector('.unified-touch-status')?.textContent).toBe(result);
 });
 it('changing your own hand never rerolls the CPU and rotation retains selection',async()=>{
- vi.spyOn(Math,'random').mockReturnValue(.1);await mount();await choose('rock');await choose('paper');
+ vi.spyOn(Math,'random').mockReturnValue(.9);await mount();await choose('rock');await choose('paper');
  await act(()=>window.dispatchEvent(new Event('resize')));expect(document.querySelector('[aria-label="Choose paper"]')?.getAttribute('aria-pressed')).toBe('true');
  await resolve();expect(document.querySelector('.unified-touch-status')?.textContent).toBe('STRUCK!');
 });
@@ -34,7 +36,7 @@ it('typing does not select a hand and no selection loses at SHOOT',async()=>{
  expect(document.querySelector('[aria-label="Choose rock"]')?.getAttribute('aria-pressed')).toBe('false');await resolve();expect(document.querySelector('.unified-touch-status')?.textContent).toBe('STRUCK!');
 });
 it('pause freezes time and preserves the locked hand through resume',async()=>{
- vi.spyOn(Math,'random').mockReturnValue(.1);await mount();await choose('rock');await click('PAUSE MATCH');
+ vi.spyOn(Math,'random').mockReturnValue(.9);await mount();await choose('rock');await click('PAUSE MATCH');
  await act(()=>vi.advanceTimersByTime(20000));expect(document.querySelector('[aria-label="Match paused"]')).not.toBeNull();
  await click('RESUME MATCH');await choose('paper');await resolve();expect(document.querySelector('.unified-touch-status')?.textContent).toBe('STRUCK!');
 });

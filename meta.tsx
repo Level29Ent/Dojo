@@ -75,33 +75,17 @@ export function ProfileBar({ p }: { p: Profile }) {
   );
 }
 
-export function MenuRow({ onOpen }: { onOpen(screen: Screen): void }) {
-  const entries: [Screen, string][] = [
-    ["create", "🎨 CREATE"],
-    ["shop", "🛍 SHOP"],
-    ["trophies", "🏆 TROPHIES"],
-    ["friends", "🐾 FRIENDS"],
-  ];
-  return (
-    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
-      {entries.map(([id, label]) => (
-        <button key={id} type="button" style={menuButton} onClick={() => onOpen(id)}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
+export { MenuRow } from "./menu-row";
 
 function Frame({ title, onClose, p, children }: { title: string; onClose(): void; p: Profile; children: React.ReactNode }) {
   const content = (
-    <div className={`expansion-screen legacy-panel${title === "Dojo Shop" ? " shop-frame" : ""}`} style={{ position: "fixed", inset: 0, zIndex: 500, background: "#140c06f2", color: "#fff6dc", fontFamily: serif, pointerEvents: "auto", display: "flex", flexDirection: "column", padding: "18px 40px", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
+    <div className={`expansion-screen legacy-panel${title === "Dojo Shop" ? " shop-frame" : title === "Create your fighter" ? " creator-frame" : ""}`} style={{ position: "fixed", inset: 0, zIndex: 500, background: "#140c06f2", color: "#fff6dc", fontFamily: serif, pointerEvents: "auto", display: "flex", flexDirection: "column", padding: "18px 40px", gap: 12 }}>
+      <div className="panel-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
         <div style={{ fontSize: 34, color: GOLD }}>{title}</div>
         <ProfileBar p={p} />
         <button type="button" style={menuButton} onClick={onClose}>✕ BACK</button>
       </div>
-      <div style={{ flex: 1, overflowY: "auto", paddingRight: 8 }}>{children}</div>
+      <div className="panel-content" style={{ flex: 1, overflowY: "auto", paddingRight: 8 }}>{children}</div>
     </div>
   );
   return typeof document === 'undefined' ? content : createPortal(content, document.body);
@@ -149,7 +133,7 @@ function ItemCard({ it, p, dispatch, onPreview }: { it: Item; p: Profile; dispat
   const affordable = p.coins >= it.coins && p.gems >= it.gems;
   const price = it.gems > 0 ? <span>💎 {it.gems}</span> : it.coins > 0 ? <span className="catalog-price"><Coin size={20}/> {it.coins}</span> : "Free";
   return (
-    <div className={it.slot === "gi" ? "outfit-shop-card" : undefined} style={{ width: 190, padding: 10, borderRadius: 8, background: "#2a1a0e", border: `2px solid ${equipped ? "#2ecc71" : RARITY_COLOR[it.rarity]}`, display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
+    <div className={it.slot === "gi" ? "shop-item outfit-shop-card" : "shop-item"} style={{ width: 190, padding: 10, borderRadius: 8, background: "#2a1a0e", border: `2px solid ${equipped ? "#2ecc71" : RARITY_COLOR[it.rarity]}`, display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
       <div className={it.slot === "gi" ? "outfit-frame" : undefined} style={{ height: 64, width: 64, borderRadius: it.slot === "aura" ? 32 : 10, background: it.slot === "aura" ? `radial-gradient(${it.color}, #0000 70%)` : it.color, border: "2px solid #fff6", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30 }}>
         {it.slot === "finisher" ? <span style={{fontSize:22,fontWeight:700}}>{Number(it.id.split("-")[1])+1}</span> : it.slot === "gi" ? <OutfitArt item={it}/> : it.slot === "skin" ? (epicSkin(it.id) ? <EpicSkinPortrait skin={epicSkin(it.id)!}/> : it.id === "skin-ninja" ? "🥷" : it.id === "skin-oni" ? <OniWarriorArt /> : it.id === "skin-panda" ? "🐼" : "🥋") : ""}
       </div>
@@ -181,7 +165,12 @@ export function ShopPanel({ p, dispatch, onClose, avatar, auraPreview }: { p: Pr
   const [tab, setTab] = useState<(typeof SLOT_TABS)[number]["id"]>("gi");
   return (
     <Frame title="Dojo Shop" onClose={onClose} p={p}>
+      <div className="shop-layout">
+        <aside className="shop-sidebar">
       {avatar && <div className="saved-fighter-shop" aria-label="Your saved character wearing the equipped outfit"><div className="saved-fighter-mini">{avatar}</div><p>Your saved character · Equipped appearance</p></div>}
+          <p className="shop-sidebar-note">Win fights to earn coins and mystery boxes. Every {WINS_PER_DIAMOND} wins earns a diamond.</p>
+        </aside>
+        <div className="shop-main">
       {preview?.slot === "finisher" && <FinisherScene item={preview} avatar={avatar} onDone={() => setPreview(null)} />}
       {preview?.slot === "aura" && <section className="aura-preview" role="dialog" aria-label={`${preview.name} preview`}>
         <h2>{preview.name}</h2>
@@ -190,7 +179,7 @@ export function ShopPanel({ p, dispatch, onClose, avatar, auraPreview }: { p: Pr
         <p>Preview only — your equipped aura and coins are unchanged. Equip this aura to see its themed effect when you win a match.</p>
         <button type="button" autoFocus style={small} onClick={() => setPreview(null)}>BACK TO AURAS</button>
       </section>}
-      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+      <div className="shop-tabs" style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
         {SLOT_TABS.map((t) => (
           <button key={t.id} type="button" style={{ ...small, background: tab === t.id ? "#c0392b" : "#3a2210" }} onClick={() => setTab(t.id)}>
             {t.label}
@@ -216,12 +205,14 @@ export function ShopPanel({ p, dispatch, onClose, avatar, auraPreview }: { p: Pr
           </div>
         </div>
       ) : (
-        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+        <div className="shop-grid" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
           {ITEMS.filter((i) => i.slot === tab && !HIDDEN_SHOP_AURAS.has(i.id)).map((it) => (
             <ItemCard key={it.id} it={it} p={p} dispatch={dispatch} onPreview={setPreview} />
           ))}
         </div>
       )}
+        </div>
+      </div>
     </Frame>
   );
 }
@@ -323,7 +314,7 @@ export function RewardPopup({ p, onClose }: { p: Profile; onClose(): void }) {
           </div>
         ))}
         <div aria-label="Current balance" style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${GOLD}`, fontSize: 16 }}>
-          <div>{lost ? 'No rewards for this loss. Current balance:' : 'Already added to your balance'}</div>
+          <div>{lost && !p.last.lines.some(l => /\+\d+ (coins|XP)/.test(l)) ? 'No rewards for this loss. Current balance:' : 'Already added to your balance'}</div>
           <strong>{`${p.coins} coins · ${p.gems} gems · ${p.xp} XP`}</strong>
           {!lost && <div style={{ fontSize: 13, marginTop: 6 }}>NICE! closes this notice; it does not claim another reward.</div>}
         </div>
@@ -377,7 +368,17 @@ export function CreatorPanel({ p, dispatch, onClose, preview }: { p: Profile; di
   const total = LOOK_COUNTS.head * LOOK_COUNTS.hair * LOOK_COUNTS.eye;
   return (
     <Frame title="Create your fighter" onClose={onClose} p={p}>
-      <form onSubmit={event => {
+      <div className="creator-layout" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+        <div className="creator-try-on" style={{ width: 230, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <div className="creator-model" style={{ transform: "scale(0.85)", transformOrigin: "top center", height: 270 }}>{preview(look)}</div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" style={small} onClick={()=>dispatch({type:'dojo.send',message:setLookMsg(look)})}>APPLY LOOK</button><button type="button" style={small} onClick={()=>setLook(p.look)}>CANCEL CHANGES</button></div>
+          <button type="button" style={small} onClick={randomize}>🎲 SURPRISE ME</button>
+          <div style={{ fontSize: 12, opacity: 0.7, textAlign: "center" }}>
+            {OUTFIT_COUNT} outfits · {LOOK_COUNTS.hair} hairstyles · {LOOK_COUNTS.hairColor} hair colours · {LOOK_COUNTS.eye} eye shapes · {LOOK_COUNTS.eyeColor} eye colours · {LOOK_COUNTS.head} head shapes · {total.toLocaleString()}+ faces
+          </div>
+        </div>
+        <div className="creator-options" style={{ flex: 1, minWidth: 300 }}>
+      <form className="creator-name" onSubmit={event => {
         event.preventDefault();
         const cleaned = cleanName(name);
         if (cleaned.length < 2) return;
@@ -389,16 +390,6 @@ export function CreatorPanel({ p, dispatch, onClose, preview }: { p: Profile; di
         <button type="submit" disabled={cleanName(name).length < 2} style={small}>SAVE NAME</button>
         <span role="status">{nameSaved ? 'Name saved on this device.' : 'Use 2–14 letters, numbers, spaces, dots, underscores or hyphens.'}</span>
       </form>
-      <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-        <div className="creator-try-on" style={{ width: 230, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-          <div style={{ transform: "scale(0.85)", transformOrigin: "top center", height: 270 }}>{preview(look)}</div>
-          <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" style={small} onClick={()=>dispatch({type:'dojo.send',message:setLookMsg(look)})}>APPLY LOOK</button><button type="button" style={small} onClick={()=>setLook(p.look)}>CANCEL CHANGES</button></div>
-          <button type="button" style={small} onClick={randomize}>🎲 SURPRISE ME</button>
-          <div style={{ fontSize: 12, opacity: 0.7, textAlign: "center" }}>
-            {OUTFIT_COUNT} outfits · {LOOK_COUNTS.hair} hairstyles · {LOOK_COUNTS.hairColor} hair colours · {LOOK_COUNTS.eye} eye shapes · {LOOK_COUNTS.eyeColor} eye colours · {LOOK_COUNTS.head} head shapes · {total.toLocaleString()}+ faces
-          </div>
-        </div>
-        <div style={{ flex: 1, minWidth: 300 }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
             {LOOK_TABS.map((t) => (
               <button key={t.id} type="button" style={{ ...small, background: tab === t.id ? "#c0392b" : "#3a2210" }} onClick={() => setTab(t.id)}>{t.label}</button>

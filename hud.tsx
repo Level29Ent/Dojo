@@ -1,4 +1,14 @@
-import { FriendsPanel, EquippedFriend } from "./friends-panel";
+import {FRIENDS} from "./friends";
+import { Tutorial } from "./tutorial";
+import { ProgressPanel } from "./progress-panel";
+import { SavePanel } from "./save-panel";
+import { ScreenBoundary } from "./error-boundary";
+import { installAudioUnlock } from "./audio-manager";
+import { playEffect, playNoise, setMusicTheme } from "./music";
+import { haptic, hapticsEnabled, setHapticsEnabled, readPref, writePref } from "./haptics";
+import { clearMatch, loadMatch, saveMatch, type MatchSave } from "./match-save";
+import { emptyDetails, type RoundDetails } from "./dojo-progress";
+import { makeCombatTell, tellDescription, counterTo } from "./rps";
 import { epicSkin } from "./epic-skins";
 import { EpicSkinArmor } from "./epic-skin-art";
 import { AuraArt } from './aura-art';
@@ -17,7 +27,6 @@ const AcademyHall=lazy(()=>import("./academy-hall").then(m=>({default:m.AcademyH
 const ChallengeDojo=lazy(()=>import("./challenge-dojo").then(m=>({default:m.ChallengeDojo})));
 import "./expansion.css";
 const TreePots=lazy(()=>import("./tree-pots").then(m=>({default:m.TreePots})));
-import { FinisherScene } from "./finishers";
 const TrainingGame=lazy(()=>import("./training").then(m=>({default:m.TrainingGame})));
 import { WINS_PER_DIAMOND, trainingDue } from "./economy";
 import { useCallback, useEffect, useMemo, useRef, useState, useId, lazy, Suspense } from "react";
@@ -38,15 +47,14 @@ import {
   type Round,
 } from "./rps";
 import { dayKey, findItem, levelInfo, parseProfile, peekCost, RANKS, rankIndex } from "./economy";
-import {
-  MenuRow,
-  ProfileBar,
-  RewardPopup,
-  CreatorPanel,
-  ShopPanel,
-  TrophiesPanel,
-  type Screen,
-} from "./meta";
+import { MenuRow } from "./menu-row";
+import type { Screen } from "./meta";
+const RewardPopup=lazy(()=>import("./meta").then(m=>({default:m.RewardPopup})));
+const CreatorPanel=lazy(()=>import("./meta").then(m=>({default:m.CreatorPanel})));
+const ShopPanel=lazy(()=>import("./meta").then(m=>({default:m.ShopPanel})));
+const TrophiesPanel=lazy(()=>import("./meta").then(m=>({default:m.TrophiesPanel})));
+const FriendsPanel=lazy(()=>import("./friends-panel").then(m=>({default:m.FriendsPanel})));
+const FinisherScene=lazy(()=>import("./finishers").then(m=>({default:m.FinisherScene})));
 import { matchDone, modeDoneMsg, buyPeekMsg, openBoxMsg, dismissNoticeMsg, type DojoEvent } from "./net";
 import { setMusicIntensity, setMusicMuted, startMusic, setMusicVolume, setEffectsVolume, getEffectsVolume, stopMusic } from "./music";
 import { RESCUES } from "./rescue";
@@ -62,7 +70,8 @@ type Phase = "title" | "movie" | "cutscene" | "pots" | "finisher" | "loserTraini
 type Mode = "ladder" | "tower" | "daily" | "rescue";
 const EMOTES = [["🙇", "Bow"], ["💪", "Flex"], ["🤷", "Shrug"]] as const;
 const todayKey = () => dayKey(Date.now());
-const dailySeed = () => Number(todayKey().replace(/\D/g, "")) % 100000;
+let activeDaily: string | null = null;
+const dailySeed = () => Number((activeDaily ?? todayKey()).replace(/\D/g, "")) % 100000;
 const dailyBan = (): Move => MOVES[dailySeed() % 3] as Move;
 function rivalFor(mode: Mode, lvl: number): Rival {
   if (mode === "rescue") return TOWER_POOL[(RESCUES[lvl] ?? RESCUES[0]!).invader] as Rival;
@@ -86,32 +95,17 @@ const KEYS: Record<string, Move> = {
   KeyS: "scissors",
 };
 
-function tone(freq: number, dur = 0.25, type: OscillatorType = "sine", vol = 0.15, slide = 0) {
-  try {
-    if (getEffectsVolume() === 0 || isBackground()) return;
-    const AC = window.AudioContext;
-    const ctx = ((tone as unknown as { ctx?: AudioContext }).ctx ??= registerAudio(new AC()));
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, ctx.currentTime);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), ctx.currentTime + dur);
-    g.gain.setValueAtTime(vol * getEffectsVolume(), ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-    o.connect(g).connect(ctx.destination);
-    o.start();
-    o.stop(ctx.currentTime + dur);
-  } catch {
-    /* audio unavailable */
-  }
-}
+const tone = playEffect;
 const sfx = {
-  gong() { tone(110, 1.4, "sine", 0.25); tone(165, 1.2, "triangle", 0.1); },
-  whoosh() { tone(900, 0.4, "sawtooth", 0.05, -700); },
-  hit() { tone(95, 0.18, "sine", 0.24, -60); tone(190, 0.09, "triangle", 0.12, -120); },
-  win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.35, "triangle", 0.14), i * 140)); },
-  lose() { [330, 262, 196].forEach((f, i) => setTimeout(() => tone(f, 0.4, "sawtooth", 0.08), i * 200)); },
-  tick() { tone(660, 0.08, "square", 0.05); },
+  gong() { tone(110, 1.4, "sine", 0.18, -50); tone(165, 1.2, "triangle", 0.08); },
+  whoosh() { tone(900, 0.3, "triangle", 0.05, -700); },
+  hit() { tone(95, 0.18, "sine", 0.24, -60); tone(190, 0.09, "triangle", 0.12, -120); playNoise(.12,.12,900); },
+  win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, "triangle", 0.11, 0, i * .14)); },
+  lose() { [330, 262, 196].forEach((f, i) => tone(f, 0.4, "triangle", 0.09, 0, i * .2)); },
+  tick() { tone(660, 0.08, "square", 0.035); },
+  tell(m: Move) { tone(m === "rock" ? 180 : m === "paper" ? 440 : 720, .22, "triangle", .09, m === "scissors" ? -180 : 0, .08); },
+  block() { tone(260, .2, "square", .05, -80); playNoise(.1,.1,2200); },
+  parry() { tone(880, .3, "sine", .12, 220); tone(1320, .25, "triangle", .06, 0, .04); },
 };
 
 const TORSO_F = "M58 106 Q58 100 70 100 L130 100 Q142 100 142 106 Q140 140 134 160 Q130 172 134 190 Q142 206 148 220 L52 220 Q58 206 66 190 Q70 172 66 160 Q60 140 58 106 Z";
@@ -364,11 +358,19 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
   const [challengeOpen, setChallengeOpen] = useState(false);
   const [academyOpen, setAcademyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialFight, setTutorialFight] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [hapticsOn, setHapticsOn] = useState(hapticsEnabled);
+  const [reducedMotion, setReducedMotion] = useState(() => readPref("dojo-reduced-motion-v1"));
+  const send = (kind: string, data: unknown = {}) => dispatch({ type: "dojo.send", message: { send: s => s(kind, data) } });
+  const closeTutorial = () => { setTutorialOpen(false); setTutorialFight(false); writePref("dojo-tutorial-done-v1", true); };
   useEffect(() => { setMusicVolume(prof.audio.music); setEffectsVolume(prof.audio.sfx); }, [prof.audio.music, prof.audio.sfx]);
   useEffect(() => () => stopMusic(), []);
   const [mode, setMode] = useState<Mode>("ladder");
   const modeRef = useRef<Mode>("ladder");
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => readPref("dojo-music-muted-v1"));
   const [emote, setEmote] = useState<string | null>(null);
   const [peek, setPeek] = useState<Move | null>(null);
   const [peekUsed, setPeekUsed] = useState(false);
@@ -404,6 +406,20 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
   const myLevel = levelInfo(prof.xp).level;
   const planned = useRef(createRoundPlan());
   const completionId = useRef("");
+  const [tell, setTell] = useState<{ text: string; hint: Move } | null>(null);
+  const [savedMatch, setSavedMatch] = useState<MatchSave | null>(() => loadMatch());
+  const [pendingStart, setPendingStart] = useState<{ m: Mode; lvl: number } | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const [parryArmed, setParryArmed] = useState(false);
+  const parryRef = useRef({ armed: false, used: false });
+  const snapshot = useRef<MatchSave | null>(null);
+  const preparedRound = useRef<{ hand: Move; tell: { text: string; hint: Move } } | null>(null);
+  const persist = (changes: Partial<MatchSave> = {}) => {
+    if (!snapshot.current) return;
+    snapshot.current = { ...snapshot.current, ...changes };
+    saveMatch(snapshot.current);
+  };
+  const forgetMatch = () => { snapshot.current = null; clearMatch(); setSavedMatch(null); };
   const combatTimers=useRef(new PauseTimers());
   const [combatPaused,setCombatPaused]=useState(false);
   const pausedRef=useRef(false);
@@ -413,14 +429,32 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
   const later = (fn: () => void, ms: number) => { combatTimers.current.add(fn,ms); };
   useEffect(() => () => combatTimers.current.clear(), []);
 
+  const commitResult = (m: MatchSave) => {
+    const won = m.score.p >= WINS_NEEDED;
+    const extra = { details: m.details, rivalName: rivalFor(m.mode, m.level).name };
+    if (m.mode !== "ladder") dispatch({ type: "dojo.send", message: modeDoneMsg({ completionId: m.id, mode: m.mode, floor: m.mode === "daily" ? 0 : m.level, won, correct: false, ...extra, ...(m.mode === "daily" ? { day: m.day } : {}) }) });
+    else dispatch({ type: "dojo.send", message: matchDone({ completionId: m.id, rival: m.level, won, roundsWon: m.score.p, roundsLost: m.score.r, comeback: won && m.trailed, perfectRun: won && m.level === RIVALS.length - 1 && !m.ladderLost, ...extra }) });
+  };
+  const commitRef = useRef(commitResult);
+  commitRef.current = commitResult;
+
   const startRound = useCallback((hist: Round[], lvl: number) => {
     const r = rivalFor(modeRef.current, lvl);
-    planned.current.reset(r.pick(hist, Math.random));
+    const prepared = preparedRound.current;
+    preparedRound.current = null;
+    const hand = prepared ? prepared.hand : r.pick(hist, Math.random);
+    planned.current.reset(hand);
+    planned.current.peek(); // The rival commits before showing a tell.
+    const nextTell = prepared ? prepared.tell : makeCombatTell(r, hand, Math.random, modeRef.current === "daily" ? dailyBan() : undefined);
+    setTell(nextTell); setFeedback("");
+    parryRef.current.armed = false; setParryArmed(false);
     setPick(null); setRivalMove(null); setOutcome(null); setPeek(null);
     chosen.current = null; roundClosed.current = false; setHitStop(false);
     setElapsed(0);
     setPhase("choose");
+    persist({ history: hist, rivalMove: hand, tell: nextTell, pick: null, peek: null, clash: false, parryArmed: false });
     sfx.gong();
+    sfx.tell(nextTell.hint);
   }, []);
 
   const beginIntro = useCallback((lvl: number) => {
@@ -430,12 +464,37 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
 
   const startMatch = (lvl: number, replay = false) => {
     completionId.current = createRunId();
+    preparedRound.current = null;
+    activeDaily = modeRef.current === "daily" ? todayKey() : null;
     setLevel(lvl); setScore({ p: 0, r: 0 }); setHistory([]); trailed.current = false;
     setPeekUsed(false); setGuardUsed(false); setGuardArmed(false); guardRef.current = false;
-    if (replay || (modeRef.current !== "ladder" && modeRef.current !== "rescue")) beginIntro(lvl); else setPhase("movie");
+    parryRef.current = { armed: false, used: false }; setParryArmed(false);
+    const r = rivalFor(modeRef.current, lvl);
+    const hand = r.pick([], Math.random);
+    snapshot.current = {
+      version: 1, id: completionId.current, mode: modeRef.current, level: lvl,
+      score: { p: 0, r: 0 }, history: [], rivalMove: hand,
+      tell: makeCombatTell(r, hand, Math.random, modeRef.current === "daily" ? dailyBan() : undefined),
+      pick: null, peek: null, peekUsed: false, guardArmed: false, guardUsed: false,
+      clash: false, day: activeDaily ?? todayKey(), ladderLost: ladderLost.current,
+      trailed: false, stats: { rounds: 0, wins: 0 }, details: emptyDetails(), finished: false,
+      parryArmed: false, parryUsed: false,
+    };
+    saveMatch(snapshot.current); setSavedMatch(null);
+    const movieKey = "dojo-seen-intro-" + modeRef.current + "-" + lvl;
+    const seen = readPref(movieKey);
+    if (replay || seen || (modeRef.current !== "ladder" && modeRef.current !== "rescue")) beginIntro(lvl);
+    else { writePref(movieKey, true); setPhase("movie"); }
+  };
+
+  const forfeitSaved = (m: MatchSave) => {
+    const extra = { details: m.details, rivalName: rivalFor(m.mode, m.level).name, forfeited: true };
+    if (m.mode === "ladder") dispatch({type:"dojo.send",message:matchDone({completionId:m.id,rival:m.level,won:false,roundsWon:m.score.p,roundsLost:WINS_NEEDED,comeback:false,perfectRun:false,...extra} as Parameters<typeof matchDone>[0])});
+    else dispatch({type:"dojo.send",message:modeDoneMsg({completionId:m.id,mode:m.mode,floor:m.mode === "daily" ? 0 : m.level,won:false,correct:false,...extra,...(m.mode === "daily" ? {day:m.day} : {})} as Parameters<typeof modeDoneMsg>[0])});
   };
 
   const begin = (m: Mode, lvl: number) => {
+    if (savedMatch && !savedMatch.finished) { setPendingStart({ m, lvl }); return; }
     modeRef.current = m;
     setMode(m);
     ladderLost.current = false;
@@ -446,21 +505,54 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
     combatTimers.current.clear();
     combatTimers.current.resume();
     pausedRef.current = false; setCombatPaused(false);
-    chosen.current = null; roundClosed.current = true; setHitStop(false); setPick(null); setPeek(null); setPhase("title");
+    chosen.current = null; roundClosed.current = true; setHitStop(false); setPick(null); setPeek(null);
+    if (snapshot.current?.finished) forgetMatch();
+    else if (snapshot.current) setSavedMatch(snapshot.current);
+    snapshot.current = null;
+    activeDaily = null;
+    setPhase("title");
   };
   const forfeitMatch = () => {
     if (score.p >= WINS_NEEDED || score.r >= WINS_NEEDED) return;
     // An unfinished attempt is a loss, not a free Daily retry or a reward.
-    if (modeRef.current === "ladder") dispatch({type:"dojo.send",message:matchDone({completionId:completionId.current,rival:level,won:false,roundsWon:score.p,roundsLost:WINS_NEEDED,comeback:false,perfectRun:false})});
-    else dispatch({type:"dojo.send",message:modeDoneMsg({completionId:completionId.current,mode:modeRef.current as "tower"|"daily"|"rescue",floor:modeRef.current === "daily" ? 0 : level,won:false,correct:false})});
+    if (snapshot.current) forfeitSaved(snapshot.current);
+    forgetMatch();
     returnToDojo();
+  };
+  const resumeSaved = () => {
+    const m = savedMatch ?? loadMatch();
+    if (!m) return;
+    preparedRound.current = null;
+    combatTimers.current.clear(); combatTimers.current.resume();
+    pausedRef.current = false; setCombatPaused(false);
+    activeDaily = m.mode === "daily" ? m.day : null;
+    modeRef.current = m.mode; setMode(m.mode); setLevel(m.level);
+    completionId.current = m.id;
+    snapshot.current = m; setSavedMatch(null);
+    setScore(m.score); setHistory(m.history); setStats(m.stats);
+    ladderLost.current = m.ladderLost; trailed.current = m.trailed;
+    planned.current.reset(m.rivalMove); planned.current.peek();
+    setTell(m.tell); setPick(m.pick); chosen.current = m.pick; setPeek(m.peek);
+    setPeekUsed(m.peekUsed); setGuardArmed(m.guardArmed); guardRef.current = m.guardArmed; setGuardUsed(m.guardUsed);
+    parryRef.current = { armed: m.parryArmed, used: m.parryUsed }; setParryArmed(m.parryArmed);
+    setRivalMove(null); setOutcome(null); setElapsed(0); setFeedback(""); setHitStop(false);
+    roundClosed.current = false;
+    if (m.finished) {
+      roundClosed.current = true;
+      if (!prof.completedResults.includes(m.id)) commitRef.current(m);
+      setPhase(m.mode === "ladder" && m.level === RIVALS.length - 1 && m.score.p >= WINS_NEEDED ? "champion" : "matchEnd");
+      return;
+    }
+    setPhase(m.clash ? "clash" : "choose");
+    pauseCombat();
   };
   const selectMove = useCallback((m: Move) => {
     if ((phase !== "choose" && phase !== "clash") || pausedRef.current || roundClosed.current) return;
     if (modeRef.current === "daily" && m === dailyBan()) return;
-    if (phase === "choose") planned.current.select(m, Math.random, modeRef.current === "daily" ? dailyBan() : undefined);
     chosen.current = m;
     setPick(m);
+    persist({ pick: m });
+    haptic("select");
   }, [phase]);
 
   const throwMove = useCallback((m: Move | null) => {
@@ -472,17 +564,52 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
     const rm = planned.current.move;
     let res: "win" | "lose" | "tie" = m === null ? "lose" : m === rm ? "tie" : beats(m, rm) ? "win" : "lose";
     const naturalTie = res === "tie";
-    if (phase === "choose" && res === "lose" && guardRef.current) { res = "tie"; guardRef.current = false; setGuardArmed(false); setGuardUsed(true); }
+    let blocked = false, parried = false;
+    if (phase === "choose" && res === "lose" && guardRef.current) { res = "tie"; blocked = true; guardRef.current = false; setGuardArmed(false); setGuardUsed(true); }
+    if (phase === "choose" && parryRef.current.armed) {
+      parryRef.current = { armed: false, used: true }; setParryArmed(false);
+      if (naturalTie) { res = "win"; parried = true; }
+    }
+    const currentTell = snapshot.current?.tell;
+    const details: RoundDetails = { ...(snapshot.current?.details ?? emptyDetails()) };
+    if (m !== null) details[m]++;
+    if (res === "win") details.roundsWon++;
+    if (res === "win" && !parried && m !== null && currentTell && m === counterTo(currentTell.hint) && currentTell.hint === rm) details.reads++;
+    if (blocked) details.blocks++;
+    if (parried) details.parries++;
+    const hist = m === null ? history : [...history, { player: m, rival: rm }];
+
+    // Commit the resolved outcome immediately so closing the app cannot lose or reroll it.
+    let clashHand: Move | null = null;
+    let clashTell: { text: string; hint: Move } | null = null;
+    const ns = { p: score.p + (res === "win" ? 1 : 0), r: score.r + (res === "lose" ? 1 : 0) };
+    if (ns.r >= 2 && ns.p === 0) trailed.current = true;
+    const finished = ns.p >= WINS_NEEDED || ns.r >= WINS_NEEDED;
+    const oldStats = snapshot.current?.stats ?? { rounds: 0, wins: 0 };
+    if (naturalTie && !parried && modeRef.current !== "ladder") {
+      const legal = MOVES.filter(hand => modeRef.current !== "daily" || hand !== dailyBan());
+      clashHand = legal[Math.floor(Math.random() * legal.length)]!;
+      clashTell = makeCombatTell(rivalFor(modeRef.current, level), clashHand, Math.random, modeRef.current === "daily" ? dailyBan() : undefined);
+      persist({ history: hist, details, rivalMove: clashHand, tell: clashTell, pick: null, peek: null, clash: true, guardArmed: guardRef.current, guardUsed: guardUsed || blocked, parryArmed: false, parryUsed: parryRef.current.used });
+    } else {
+      persist({ history: hist, details, score: ns, trailed: trailed.current, stats: { rounds: oldStats.rounds + 1, wins: oldStats.wins + (res === "win" ? 1 : 0) }, finished, guardArmed: guardRef.current, guardUsed: guardUsed || blocked, parryArmed: false, parryUsed: parryRef.current.used, ladderLost: ladderLost.current || ns.r >= WINS_NEEDED });
+      if (!finished) {
+        const nextRival = rivalFor(modeRef.current, level);
+        const nextHand = nextRival.pick(hist, Math.random);
+        const nextTell = makeCombatTell(nextRival, nextHand, Math.random, modeRef.current === "daily" ? dailyBan() : undefined);
+        persist({ rivalMove: nextHand, tell: nextTell, pick: null, peek: null, clash: false });
+        preparedRound.current = { hand: nextHand, tell: nextTell };
+      }
+      if (finished && snapshot.current) commitRef.current(snapshot.current);
+    }
+
     later(() => {
       setRivalMove(rm);
-      const hist = m === null ? history : [...history, { player: m, rival: rm }];
       setHistory(hist);
-      if (naturalTie && modeRef.current !== "ladder") {
-        // A fresh hidden, legal CPU hand is committed before any clash input.
-        // Another tie repeats the clash; Guard saves remain ordinary draws.
-        const legal = MOVES.filter(hand => modeRef.current !== "daily" || hand !== dailyBan());
-        planned.current.reset(legal[Math.floor(Math.random() * legal.length)]!);
+      if (clashHand && clashTell) {
+        planned.current.reset(clashHand);
         planned.current.peek();
+        setTell(clashTell); sfx.tell(clashTell.hint);
         setPhase("clashIntro"); setPeek(null); setOutcome(null);
         later(() => {
           chosen.current = null; roundClosed.current = false;
@@ -492,30 +619,31 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
         return;
       }
       setOutcome(res); setFlash((f) => f + 1);
+      const handName = (h: Move) => h[0]!.toUpperCase() + h.slice(1);
+      setFeedback(m === null ? "Too slow! Choose a hand before SHOOT." : parried ? "PARRY! Your tied hand becomes a counterattack." : blocked ? "BLOCKED! Guard saved you from losing the round." : res === "tie" ? "Both threw " + handName(m) + ". Draw!" : res === "win" ? handName(m) + " beats " + handName(rm) + "." : handName(rm) + " beats " + handName(m) + ".");
       if (res !== "tie") {
         setHitStop(true);
         later(() => setHitStop(false), 100);
         sfx.hit();
-      }
+        if (m === "rock") tone(75, .22, "sine", .16, -25);
+        else if (m === "paper") playNoise(.2,.08,500);
+        else if (m === "scissors") playNoise(.09,.1,3200);
+        haptic(res === "win" ? (parried ? "parry" : "strike") : "hurt");
+      } else if (blocked) { sfx.block(); haptic("block"); }
+      if (finished) haptic(ns.p >= WINS_NEEDED ? "win" : "lose");
       if (res === "win") sfx.win(); else if (res === "lose") sfx.lose();
       setStats((s) => ({ rounds: s.rounds + 1, wins: s.wins + (res === "win" ? 1 : 0) }));
-      const ns = { p: score.p + (res === "win" ? 1 : 0), r: score.r + (res === "lose" ? 1 : 0) };
       setScore(ns);
-      if (ns.r >= 2 && ns.p === 0) trailed.current = true;
       setPhase("result");
       later(() => {
-        if (ns.p >= WINS_NEEDED || ns.r >= WINS_NEEDED) {
-          const won = ns.p >= WINS_NEEDED;
-          if (!won) ladderLost.current = true;
-          if (modeRef.current !== "ladder") dispatch({ type: "dojo.send", message: modeDoneMsg({ completionId: completionId.current, mode: modeRef.current as "tower" | "daily" | "rescue", floor: modeRef.current === "tower" || modeRef.current === "rescue" ? level : 0, won, correct: false }) });
-          else dispatch({ type: "dojo.send", message: matchDone({ completionId: completionId.current, rival: level, won, roundsWon: ns.p, roundsLost: ns.r, comeback: won && trailed.current, perfectRun: won && level === RIVALS.length - 1 && !ladderLost.current }) });
-        }
+        if (!finished) { startRound(hist, level); return; }
+        if (ns.r >= WINS_NEEDED) ladderLost.current = true;
+        forgetMatch();
         if (ns.p >= WINS_NEEDED) { setCut({ kind: modeRef.current === "ladder" && level === RIVALS.length - 1 ? "champion" : "win", next: modeRef.current === "ladder" && level === RIVALS.length - 1 ? "champion" : "matchEnd" }); setPhase("cutscene"); }
-        else if (ns.r >= WINS_NEEDED) { setCut({ kind: "lose", next: "matchEnd" }); setPhase("cutscene"); }
-        else startRound(hist, level);
+        else { setCut({ kind: "lose", next: "matchEnd" }); setPhase("cutscene"); }
       }, 1900);
     }, 300);
-  }, [phase, history, score, level, startRound, dispatch]);
+  }, [phase, history, score, level, startRound, guardUsed]);
 
   useEffect(() => {
     if ((phase !== "choose" && phase !== "clash") || pausedRef.current || roundClosed.current) return;
@@ -552,18 +680,19 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
   }, [selectMove]);
 
   useEffect(() => {
-    const first = () => startMusic();
-    window.addEventListener("pointerdown", first, { once: true });
-    window.addEventListener("keydown", first, { once: true });
+    const removeAudio = installAudioUnlock(startMusic);
     const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener("resize", onResize);
-    return () => { window.removeEventListener("resize", onResize); window.removeEventListener("pointerdown", first); window.removeEventListener("keydown", first); };
+    return () => { window.removeEventListener("resize", onResize); removeAudio(); };
   }, []);
   useEffect(() => {
     const close = score.p === WINS_NEEDED - 1 || score.r === WINS_NEEDED - 1;
     setMusicIntensity(phase === "title" ? 0.1 : phase === "choose" || phase === "reveal" || phase === "result" ? (close ? 0.85 : 0.4) + (phase === "choose" ? (elapsed / shootMs) * 0.15 : 0) : 0.25);
     setMusicMuted(muted);
-  }, [phase, score, muted, elapsed]);
+    setMusicTheme(phase === "title" ? "menu" : (mode === "ladder" && level === 3) || (mode === "tower" && (level + 1) % 10 === 0) ? "boss" : "duel");
+  }, [phase, score, muted, elapsed, mode, level]);
+  useEffect(() => { writePref("dojo-music-muted-v1", muted); }, [muted]);
+  useEffect(() => { document.documentElement.classList.toggle("dojo-reduced-motion", reducedMotion); }, [reducedMotion]);
   const doEmote = (e: string) => { setEmote(e); later(() => setEmote(null), 1600); };
   const peekLock = useRef(false);
   const peekPrice = peekCost(level);
@@ -573,13 +702,25 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
     peekLock.current = true;
     if (peekUsed) dispatch({ type: "dojo.send", message: buyPeekMsg({ level }) });
     setPeekUsed(true);
-    setPeek(planned.current.peek());
+    const revealed = planned.current.peek();
+    setPeek(revealed);
+    persist({ peekUsed: true, peek: revealed });
   };
   useEffect(() => { if (phase === "choose" && peek === null) peekLock.current = false; }, [phase, peek]);
-  const doGuard = () => { if (phase !== "choose" || pausedRef.current || guardUsed || (myLevel < 3 && prof.training.strength === 0)) return; guardRef.current = !guardRef.current; setGuardArmed(guardRef.current); };
-  const myFig = { name: prof.name, avatar: <Fighter gi={prof.look.outfit === -1 ? equipGi : undefined} look={playerLook} color={(prof.look.outfit >= 0 ? OUTFIT_COLORS[prof.look.outfit] : equipGi?.color) ?? "#2471a3"} belt="#ecf0f1" band={equipBand?.color} aura={equipAura?.color} skin={prof.equip.skin} move={null} state="idle" />, color: (prof.look.outfit >= 0 ? OUTFIT_COLORS[prof.look.outfit] : equipGi?.color) ?? "#2471a3", belt: "#ecf0f1", skin: SKINS[prof.look.skin] ?? "#e8c39e", hair: prof.look.hair === 0 ? "" : HAIR_COLORS[prof.look.hairColor] ?? "#222", fem: prof.look.body === 1 };
+  const doGuard = () => { if (phase !== "choose" || pausedRef.current || guardUsed || (myLevel < 3 && prof.training.strength === 0)) return; guardRef.current = !guardRef.current; setGuardArmed(guardRef.current); persist({ guardArmed: guardRef.current }); };
+  const finalBeat = phase === "choose" && elapsed >= beatMs * 2;
+  const doParry = () => {
+    if (phase !== "choose" || pausedRef.current || roundClosed.current || parryRef.current.used || elapsed < beatMs * 2) return;
+    parryRef.current.armed = !parryRef.current.armed;
+    setParryArmed(parryRef.current.armed);
+    persist({ parryArmed: parryRef.current.armed });
+    haptic("select");
+  };
+  const equippedFriend=FRIENDS.find(f=>f.id===prof.companion&&prof.diamondWins>=f.wins);
+  const myFig = { companion: equippedFriend, name: prof.name, avatar: <Fighter gi={prof.look.outfit === -1 ? equipGi : undefined} look={playerLook} color={(prof.look.outfit >= 0 ? OUTFIT_COLORS[prof.look.outfit] : equipGi?.color) ?? "#2471a3"} belt="#ecf0f1" band={equipBand?.color} aura={equipAura?.color} skin={prof.equip.skin} move={null} state="idle" />, color: (prof.look.outfit >= 0 ? OUTFIT_COLORS[prof.look.outfit] : equipGi?.color) ?? "#2471a3", belt: "#ecf0f1", skin: SKINS[prof.look.skin] ?? "#e8c39e", hair: prof.look.hair === 0 ? "" : HAIR_COLORS[prof.look.hairColor] ?? "#222", fem: prof.look.body === 1 };
   // Scale controls uniformly, but expand the stage to the viewport instead of letterboxing.
-  const scale = Math.min(1, size.w / 1280, size.h / 800);
+  const portrait = size.w < 600 && size.h > size.w;
+  const scale = Math.min(1, size.w / (portrait ? 760 : 1280), size.h / 800);
   const compact = size.w < 900 || size.h < 600;
   const selecting = phase === "choose" || phase === "clash";
   const activeRound = ["choose", "clashIntro", "clash", "reveal", "result"].includes(phase);
@@ -614,6 +755,10 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
       return false;
     };
     if (document.querySelector(".orientation-notice")) { e.preventDefault(); return; }
+    if (tutorialOpen) { closeTutorial(); e.preventDefault(); return; }
+    if (progressOpen) { setProgressOpen(false); e.preventDefault(); return; }
+    if (saveOpen) { setSaveOpen(false); e.preventDefault(); return; }
+    if (pendingStart) { setPendingStart(null); e.preventDefault(); return; }
     let handled = true;
     if (screen) {
       if (!click("BACK TO AURAS", "BACK TO FRIENDS")) setScreen(null);
@@ -647,7 +792,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
 
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: "#000" }}>
-    <div className="cinematic-stage" style={{ position: "absolute", left: 0, top: 0, width: size.w / scale, height: size.h / scale, transform: `scale(${scale})`, transformOrigin: "top left", overflow: "hidden", fontFamily: "Georgia, serif", color: "#fff6dc", userSelect: "none" }}>
+    <div className="cinematic-stage" data-portrait={portrait} data-compact={compact} style={{ ...({ "--stage-scale": scale, "--fight-bottom": (size.h <= 340 ? 112 : 116) + "px", "--fight-gap": Math.max(170, size.w * .32) + "px", "--fighter-scale": Math.max(90, Math.min(230, size.h - (size.h <= 340 ? 112 : 116) - 58)) / 300 / scale } as CSSProperties), position: "absolute", left: 0, top: 0, width: size.w / scale, height: size.h / scale, transform: `scale(${scale})`, transformOrigin: "top left", overflow: "hidden", fontFamily: "Georgia, serif", color: "#fff6dc", userSelect: "none" }}>
       <style>{`
         @keyframes auraPulse{50%{opacity:0.55;transform:scale(1.06)}}
         .dojo-save{pointer-events:auto;cursor:pointer;border:2px solid #f1c40f;background:#7a1f14;color:#fff6dc;font-family:Georgia,serif;font-size:15px;padding:6px 14px;border-radius:6px}
@@ -749,7 +894,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
 
       {phase !== "title" && (
         <>
-          <div style={{ position: "absolute", top: 14, left: 24, right: 24, display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <div className="match-scoreboard" style={{ position: "absolute", top: 14, left: 24, right: 24, display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
             <div><div style={{ fontSize: 22 }}>{prof.name || "YOU"}</div>{pips(score.p, "#27ae60")}</div>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 14, opacity: 0.8, letterSpacing: 3 }}>{mode === "rescue" ? `RESCUE · ${(RESCUES[level] ?? RESCUES[0]!).dojo.toUpperCase()}` : mode === "tower" ? `TOWER · FLOOR ${level + 1}` : mode === "daily" ? `DAILY CHALLENGE · NO ${dailyBan().toUpperCase()}` : `MATCH ${level + 1} OF ${RIVALS.length}`}</div>
@@ -758,7 +903,6 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
             </div>
             <div style={{ textAlign: "right" }}><div style={{ fontSize: 22 }}>{rival.name.toUpperCase()}</div><div style={{ display: "flex", justifyContent: "flex-end" }}>{pips(score.r, "#e74c3c")}</div></div>
           </div>
-          <div style={{position:"absolute",left:compact?12:50,bottom:compact?210:180,zIndex:15,pointerEvents:"none"}}><EquippedFriend p={prof} compact/></div>
           <div key={phase === "result" ? `r${flash}` : "calm"} className={`duel-impact ${hitStop || combatPaused ? "duel-hit-stop" : ""}`} data-hit-stop={hitStop} style={{ position: "absolute", inset: 0, animation: phase === "result" && outcome && outcome !== "tie" ? "duelShake 0.24s linear" : "none" }}>
           {phase === "result" && outcome && outcome !== "tie" && (
             <div className="duel-impact-ink" aria-hidden="true" key={`fx${flash}`} style={{ position: "absolute", left: "50%", bottom: "46%", width: 0, height: 0, zIndex: 20, pointerEvents: "none" }}>
@@ -773,7 +917,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
               </div>
             </div>
           )}
-          <div style={{ position: "absolute", left: "50%", bottom: "26%", transform: "translateX(-50%)", display: "flex", gap: 360, alignItems: "flex-end" }}>
+          <div className="duel-fighters" style={{ position: "absolute", left: "50%", bottom: compact ? Math.max(size.h * .26, 164) / scale : "26%", transform: "translateX(-50%)", display: "flex", gap: 360, alignItems: "flex-end" }}>
             {mode === "rescue" && <div style={{ position: "absolute", left: "2%", bottom: "26%", transform: "scale(0.6)", transformOrigin: "bottom left", opacity: 0.95 }}><Fighter look={(RESCUES[level] ?? RESCUES[0]!).allyLook} color={(RESCUES[level] ?? RESCUES[0]!).allyColor} belt="#ecf0f1" move={null} state="idle" /></div>}
             <div className="victory-aura-fighter">{phase === "result" && score.p >= WINS_NEEDED && outcome === "win" && equipAura && <AuraArt item={equipAura}/>}
             <Fighter gi={prof.look.outfit === -1 ? equipGi : undefined} look={playerLook} color={(prof.look.outfit >= 0 ? OUTFIT_COLORS[prof.look.outfit] : equipGi?.color) ?? "#2471a3"} belt="#ecf0f1" band={equipBand?.color} aura={equipAura?.color} skin={prof.equip.skin} move={pick} fx={outcome === "lose" || outcome === "tie" ? rivalMove : null} state={pState} pump={phase === "choose"} />
@@ -781,8 +925,10 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
             <Fighter look={rivalLook} color={rival.color} belt={rival.belt} move={rivalMove} flip fx={outcome === "win" || outcome === "tie" ? pick : null} pump={phase === "choose"} state={rState} />
           </div>
           </div>
-          {peek && phase === "choose" && <div style={{ position: "absolute", left: "50%", top: "20%", transform: "translateX(-50%)", fontSize: 24, color: "#9be7ff", textShadow: "0 2px 0 #000" }}>👁 You peek: they will throw {MOVE_ICON[peek]}</div>}
+          {peek && phase === "choose" && !compact && <div style={{ position: "absolute", left: "50%", top: "20%", transform: "translateX(-50%)", fontSize: 24, color: "#9be7ff", textShadow: "0 2px 0 #000" }}>👁 You peek: they will throw {MOVE_ICON[peek]}</div>}
           {emote && <div key={emote + String(flash)} style={{ position: "absolute", left: "calc(50% - 300px)", bottom: "calc(26% + 300px)", fontSize: 64, animation: "pop 0.3s ease-out", zIndex: 30 }}>{emote}</div>}
+          {!compact && (phase === "choose" || phase === "clash" || phase === "clashIntro") && tell && <div className={"combat-tell desktop-tell tell-" + tell.hint} aria-label="Opponent tell"><span className="combat-tell-icon">{MOVE_ICON[peek ?? tell.hint]}</span><strong>{peek ? "PEEK: " + peek.toUpperCase() : tell.hint.toUpperCase()+"?"}</strong><span>{tell.text}</span><small>{tellDescription(rival)}</small></div>}
+          {!compact && phase === "result" && feedback && <div className="desktop-feedback">{feedback}</div>}
           <div className={compact ? "compact-hidden" : "desktop-tools"} style={{ position: "absolute", left: 14, bottom: 24, display: "flex", flexDirection: "column", gap: 8 }}>
             <button type="button" disabled={!canPeek} className="dojo-save" style={{ opacity: canPeek ? 1 : 0.4 }} onClick={doPeek}>👁 {peek !== null ? "PEEK REVEALED" : peekUsed ? `PEEK — ${peekPrice} COINS` : "PEEK — FREE (1)"}</button>
             <button type="button" disabled={combatPaused || phase !== "choose" || guardUsed || (myLevel < 3 && prof.training.strength === 0)} className="dojo-save" style={{ opacity: guardUsed || (myLevel < 3 && prof.training.strength === 0) ? 0.4 : 1, background: guardArmed ? "#1e8449" : undefined }} onClick={doGuard}>{(myLevel < 3 && prof.training.strength === 0) ? "🛡 GUARD (Lv 3)" : guardArmed ? "🛡 GUARD ARMED" : `🛡 GUARD (${guardUsed ? 0 : 1})`}</button>
@@ -791,7 +937,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
             </div>
           </div>
           {(phase === "choose") && (
-            <div style={{ position: "absolute", left: "50%", top: "28%", transform: "translateX(-50%)", fontSize: 56, letterSpacing: 6, color: "#f1c40f", textShadow: "0 3px 0 #000", opacity: 0.9 }}>
+            <div className="desktop-countdown" style={{ position: "absolute", left: "50%", top: "28%", transform: "translateX(-50%)", fontSize: 56, letterSpacing: 6, color: "#f1c40f", textShadow: "0 3px 0 #000", opacity: 0.9 }}>
               {BEATS[Math.min(3, Math.floor(elapsed / beatMs))]}
               
             </div>
@@ -816,35 +962,95 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
         </>
       )}
 
+      {compact && phase !== "title" && ["intro","choose","clashIntro","clash","reveal","result"].includes(phase) && createPortal(
+        <div className="mobile-fight-hud" aria-label="Fight information">
+          <div className="mobile-fight-top">
+            <div className="mobile-score"><strong>{prof.name || "YOU"}</strong><div className="mobile-pips" aria-label={"Your score " + score.p}>{Array.from({length:WINS_NEEDED},(_,i)=><i key={i} className={i<score.p?"filled player":""}/>)}</div></div>
+            <div className="mobile-match-name"><strong>{rival.title}</strong><span>{mode === "rescue" ? "RESCUE · " + (RESCUES[level] ?? RESCUES[0]!).dojo : mode === "tower" ? "TOWER · FLOOR " + (level+1) : mode === "daily" ? "DAILY · NO " + dailyBan().toUpperCase() : "MATCH " + (level+1) + " OF " + RIVALS.length}</span></div>
+            <div className="mobile-score opponent"><strong>{rival.name.toUpperCase()}</strong><div className="mobile-pips" aria-label={"Opponent score " + score.r}>{Array.from({length:WINS_NEEDED},(_,i)=><i key={i} className={i<score.r?"filled rival":""}/>)}</div></div>
+          </div>
+          <div className="mobile-fight-center">
+            {(phase === "choose" || phase === "clash" || phase === "clashIntro") && tell && <div className={"combat-tell tell-" + tell.hint} key={"tell-" + history.length + "-" + phase} aria-label="Opponent tell">
+              <span className="combat-tell-icon" aria-hidden="true">{MOVE_ICON[peek ?? tell.hint]}</span>
+              <strong>{peek ? "PEEK: " + peek.toUpperCase() : tell.hint.toUpperCase() + "?"}</strong>
+              <span className="combat-tell-text">{peek ? "Revealed hand" : tell.text}</span>
+              <small>{peek ? "Certain" : rival.tellHonesty < .5 ? "Bluffer · " + Math.round(rival.tellHonesty*100) + "% true" : Math.round(rival.tellHonesty*100) + "% true"}</small>
+            </div>}
+            {(phase === "reveal" || phase === "result") && <div className={"combat-reveal " + (outcome ?? "")} aria-live="polite">
+              <div className="combat-reveal-hands"><span>{pick ? MOVE_ICON[pick] : "—"}</span><b>VS</b><span>{rivalMove ? MOVE_ICON[rivalMove] : "?"}</span></div>
+              <strong>{phase === "result" ? outcome === "win" ? "POINT!" : outcome === "tie" ? "DRAW" : "STRUCK!" : "SHOOT!"}</strong>
+              {feedback && <small>{feedback}</small>}
+            </div>}
+            {phase === "result" && outcome && outcome !== "tie" && <div className="mobile-particles" key={"particles-"+flash} aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} style={{"--angle":(i*30)+"deg"} as CSSProperties}/>)}</div>}
+          </div>
+        </div>,document.body)}
       {compact && activeRound && createPortal(<section className="unified-touch-controls" aria-label="Match controls">
-        <div className="unified-touch-status" role="status">{clashStatus ?? (phase === "choose" ? `${BEATS[Math.min(3,Math.floor(elapsed/beatMs))]} · ${pick ? `Selected ${pick}` : "Choose a hand"}` : phase === "result" ? outcome === "win" ? "POINT!" : outcome === "tie" ? "DRAW" : "STRUCK!" : "SHOOT!")}</div>
-        <div className="unified-touch-tools"><button disabled={!canPeek || combatPaused} onClick={doPeek}>{peek ? `CPU: ${peek.toUpperCase()}` : peekUsed ? `PEEK ${peekPrice} coins` : "PEEK FREE"}</button><button disabled={combatPaused || phase !== "choose" || guardUsed || (myLevel < 3 && prof.training.strength === 0)} onClick={doGuard}>{guardArmed ? "GUARD ARMED" : "GUARD"}</button></div>
-        <div className="unified-touch-moves">{MOVES.map(m=><button key={m} aria-label={`Choose ${m}`} aria-pressed={pick===m} disabled={combatPaused || !selecting || (mode==="daily" && m===dailyBan())} onClick={()=>selectMove(m)}>{MOVE_ICON[m]} {m.toUpperCase()}</button>)}</div>
+        <div className="unified-touch-top">
+          <div className="unified-touch-status" role="status">{clashStatus ?? (phase === "choose" ? BEATS[Math.min(3,Math.floor(elapsed/beatMs))] + " · " + (pick ? "Selected " + pick : "Choose a hand") : phase === "result" ? outcome === "win" ? "POINT!" : outcome === "tie" ? "DRAW" : "STRUCK!" : "SHOOT!")}</div>
+          <div className="unified-touch-tools">
+            <button disabled={!canPeek || combatPaused} onClick={doPeek}>{peek ? "CPU: " + peek.toUpperCase() : peekUsed ? "PEEK " + peekPrice + " coins" : "PEEK FREE"}</button>
+            <button title={(myLevel < 3 && prof.training.strength === 0) ? "Unlock Guard at level 3 or by training" : "Guard turns a loss into a draw"} disabled={combatPaused || phase !== "choose" || guardUsed || (myLevel < 3 && prof.training.strength === 0)} onClick={doGuard}>{guardUsed ? "GUARD USED" : (myLevel < 3 && prof.training.strength === 0) ? "GUARD · LV 3" : guardArmed ? "GUARD ARMED" : "GUARD"}</button>
+            <button title="Arm during the final beat: a tie becomes a win" disabled={combatPaused || !finalBeat || parryRef.current.used} aria-pressed={parryArmed} onClick={doParry}>{parryRef.current.used ? "PARRY USED" : parryArmed ? "PARRY ARMED" : "PARRY"}</button>
+          </div>
+        </div>
+        <div className="mobile-countdown" aria-hidden="true"><i style={{width:(selecting ? Math.max(0,100*(1-elapsed/(phase==="clash"?1000:shootMs))) : 0)+"%"}}/></div>
+        <div className="unified-touch-moves">{MOVES.map(m=><button key={m} aria-label={"Choose " + m} aria-pressed={pick===m} disabled={combatPaused || !selecting || (mode==="daily" && m===dailyBan())} onClick={()=>selectMove(m)}>{MOVE_ICON[m]} {m.toUpperCase()}</button>)}</div>
       </section>,document.body)}
       {phase === "title" && !academyOpen && !challengeOpen && !settingsOpen && !screen && !rescuePick && prof.lossTrainingPending === 0 && !trainingDue(prof) && prof.freeBoxes === 0 && createPortal(
-        <section className="expansion-screen cinematic-main-menu" style={{zIndex:200}} aria-label="Dojo main menu"><div className="title-illustration"><CinematicDojo/></div><div className="native-title">
-          <ThreeHandsCrest/>
-          <p className="eyebrow">THE ORIGINAL THREE HANDS</p><h1>DOJO OF THE THREE HANDS</h1>
-          <p className="intro-copy">Rock beats Scissors, Scissors beats Paper, and Paper beats Rock. Choose a hand before the countdown ends using the buttons or 1 / 2 / 3 (R / P / S). Both players throw on SHOOT! Win a round to score a point; the first to three points wins the match. No choice means you lose the round. In Enter the Dojo, ties score no points and restart the countdown. In Tower, Classic Daily and rescue fights, ties start a one-second Clash: choose a new hand, with no Peek or Guard. Repeated ties repeat the Clash. Classic Daily’s banned hand applies to both players.</p>
-          <div className="saved-fighter-identity"><div className="saved-fighter-standing" aria-label="Your saved custom character standing in the dojo">{myFig.avatar}</div><div className="profile-summary">{prof.name || 'Your character'} · Level {myLevel} · {prof.xp} XP · <Coin/> {prof.coins} coins · {prof.gems} diamonds · Diamond progress {prof.diamondWins % WINS_PER_DIAMOND}/{WINS_PER_DIAMOND} wins · {RANKS[rankIndex(prof.rp)]!.name} ({prof.rp} RP) · Strength {prof.training.strength}</div></div>
-          <EquippedFriend p={prof}/>
-          <div className="title-profile"><ProfileBar p={prof}/></div>
-          <MenuRow onOpen={setScreen} />
-          <MobileInfoLink />
-          <div className="title-actions"><button onClick={() => setAcademyOpen(true)}>TRAINING HALL</button><button onClick={() => { sfx.gong(); begin("ladder", 0); }}>ENTER THE DOJO</button></div>
-          <div className="title-actions">
-            <button onClick={() => begin("tower",0)}>ENDLESS TOWER (best {prof.stats.tower})</button>
-            <button onClick={() => setRescuePick(true)}>RESCUE DOJOS ({prof.stats.rescued}/{RESCUES.length})</button>
-            <button disabled={prof.dailyDone === todayKey()} onClick={() => begin("daily",0)}>CLASSIC DAILY: NO {dailyBan().toUpperCase()}</button>
-            <button onClick={() => setPhase("pots")}>TREE POT CHALLENGE — 3 MODES</button>
-            <button onClick={() => setSettingsOpen(true)}>AUDIO SETTINGS</button>
-          </div><p className="expansion-note">Progress and records are on this device. One free Peek per match; extra Peeks cost coins. Original Guard, loss training, mystery boxes and all game modes remain available.</p>
+        <section className="expansion-screen cinematic-main-menu dojo-home" style={{zIndex:200}} aria-label="Dojo main menu"><div className="title-illustration"><CinematicDojo/></div><div className="native-title dojo-home-grid">
+          <aside className="dojo-home-left">
+            <div className="dojo-brand"><ThreeHandsCrest/><h1>DOJO OF THE THREE HANDS</h1></div>
+            <div className="dojo-home-character">
+              <div className="dojo-home-avatar" aria-label="Your saved custom character standing in the dojo"><div>{myFig.avatar}</div></div>
+              <div className="dojo-home-profile">
+                <strong>{prof.name || "Your character"}</strong>
+                <span>Level {myLevel} · {RANKS[rankIndex(prof.rp)]!.name}</span>
+                <span className="dojo-currency"><Coin/> {prof.coins} <span>💎 {prof.gems}</span></span>
+                <span>{FRIENDS.find(f=>f.wins>prof.diamondWins) ? "Next friend: " + FRIENDS.find(f=>f.wins>prof.diamondWins)!.name + " (" + (FRIENDS.find(f=>f.wins>prof.diamondWins)!.wins-prof.diamondWins) + " wins)" : "All friends unlocked"}</span>
+              </div>
+            </div>
+            <div className="dojo-home-collection"><MenuRow onOpen={setScreen}/></div>
+            <p className="intro-copy dojo-home-rules">Rock beats Scissors, Scissors beats Paper, and Paper beats Rock. Win by being first to three points. No choice loses. Other modes: ties start a Clash. Daily banned hand applies to both.</p>
+            <MobileInfoLink />
+          </aside>
+          <div className="dojo-home-right">
+            <div className="dojo-home-primary">
+              {savedMatch ? <button className="dojo-primary" onClick={resumeSaved}>CONTINUE MATCH <small>{savedMatch.score.p}–{savedMatch.score.r} · {savedMatch.mode === "ladder" ? "Master " + (savedMatch.level+1) : savedMatch.mode[0]!.toUpperCase()+savedMatch.mode.slice(1)}</small></button> : null}
+              <button className={savedMatch ? "" : "dojo-primary"} onClick={() => { sfx.gong(); if (!prof.dojo.tutorialDone && !readPref("dojo-tutorial-done-v1") && prof.stats.played === 0) { setTutorialOpen(true); setTutorialFight(true); } else begin("ladder", 0); }}>ENTER THE DOJO</button>
+              <button onClick={() => { setTutorialFight(false); setTutorialOpen(true); }}>HOW TO PLAY</button>
+            </div>
+            <div className="dojo-home-modes">
+              <button onClick={() => setAcademyOpen(true)}>TRAINING HALL</button>
+              <button onClick={() => begin("tower",0)}>ENDLESS TOWER (best {prof.stats.tower})</button>
+              <button onClick={() => setRescuePick(true)}>RESCUE DOJOS ({prof.stats.rescued}/{RESCUES.length})</button>
+              <button disabled={prof.dailyDone === todayKey()} onClick={() => begin("daily",0)}>CLASSIC DAILY: NO {dailyBan().toUpperCase()}</button>
+              <button onClick={() => setPhase("pots")}>TREE POT CHALLENGE</button>
+              <button className="dojo-tasks-button" onClick={() => setProgressOpen(true)}>DAILY TASKS <small>{prof.dojo.day === todayKey() ? prof.dojo.claimed.filter(c=>c!=="bonus").length : 0}/3 complete</small></button>
+            </div>
+            <div className="dojo-home-secondary">
+              <button onClick={()=>setSettingsOpen(true)}>AUDIO SETTINGS</button>
+              <button onClick={()=>setSaveOpen(true)}>SAVE & TRANSFER</button>
+            </div>
+          </div>
         </div></section>, document.body)}
+      <ScreenBoundary key="academy" name="Training Hall" onRecover={() => { setAcademyOpen(false); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {academyOpen && <Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading Training Hall…</section>,document.body)}><AcademyHall p={prof} dispatch={dispatch} onExit={()=>setAcademyOpen(false)} onShop={()=>{setAcademyOpen(false);setScreen("shop");}} onSound={()=>sfx.gong()} fighter={master=>master==='self'?myFig.avatar:<Fighter look={MASTER_LOOKS.find(m=>m.name.endsWith(master))?.look} color={master==='Bao'?'#a52b27':'#317e96'} belt="#202020" move={null} state="idle"/>}/></Suspense>}
+      </Suspense></ScreenBoundary>
+      <ScreenBoundary key="challenge" name="Challenge Dojo" onRecover={() => { setChallengeOpen(false); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {challengeOpen && <Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading Challenge Dojo…</section>,document.body)}><ChallengeDojo p={prof} dispatch={dispatch} onExit={() => setChallengeOpen(false)} fighter={(r, state) => r ? <Fighter look={(MASTER_LOOKS.find(m=>m.name===r.name)?.look ?? seededLook([...TOWER_POOL,...NEW_RIVALS].findIndex(t=>t.name===r.name)+20))} color={r.color} belt={r.belt} move={null} state={state} flip /> : <Fighter gi={prof.look.outfit === -1 ? equipGi : undefined} look={playerLook} color={myFig.color} belt="#ecf0f1" band={equipBand?.color} aura={equipAura?.color} skin={prof.equip.skin} move={null} state={state}/>} /></Suspense>}
-      {settingsOpen && createPortal(<section className="expansion-screen" aria-label="Audio settings"><header className="expansion-header"><h1>AUDIO SETTINGS</h1><button onClick={()=>setSettingsOpen(false)}>BACK TO DOJO</button></header><div className="audio-settings"><p>Saved on this device. Music and sound effects have separate controls.</p>{([['music','Music'],['sfx','Sound effects']] as const).map(([key,label])=><label key={key}>{label}: {Math.round(prof.audio[key]*100)}%<input aria-label={`${label} volume`} type="range" min="0" max="1" step="0.05" value={prof.audio[key]} onChange={e=>dispatch({type:'dojo.send',message:{send:emit=>emit('audio',{...prof.audio,[key]:Number(e.target.value)})}})}/></label>)}</div></section>,document.body)}
+      </Suspense></ScreenBoundary>
+      {settingsOpen && createPortal(<section className="expansion-screen" aria-label="Audio settings"><header className="expansion-header"><h1>AUDIO SETTINGS</h1><button onClick={()=>setSettingsOpen(false)}>BACK TO DOJO</button></header><div className="audio-settings"><p>Saved on this device. Music and sound effects have separate controls.</p>{([['music','Music'],['sfx','Sound effects']] as const).map(([key,label])=><label key={key}>{label}: {Math.round(prof.audio[key]*100)}%<input aria-label={`${label} volume`} type="range" min="0" max="1" step="0.05" value={prof.audio[key]} onChange={e=>dispatch({type:'dojo.send',message:{send:emit=>emit('audio',{...prof.audio,[key]:Number(e.target.value)})}})}/></label>)}
+        <label className="settings-check"><input type="checkbox" checked={hapticsOn} onChange={e=>{setHapticsOn(e.target.checked);setHapticsEnabled(e.target.checked);}}/> Vibration feedback</label>
+        <label className="settings-check"><input type="checkbox" checked={reducedMotion} onChange={e=>{setReducedMotion(e.target.checked);writePref("dojo-reduced-motion-v1",e.target.checked);}}/> Reduce motion</label>
+        <button type="button" onClick={()=>{setSettingsOpen(false);setTutorialFight(false);setTutorialOpen(true);}}>REPLAY TUTORIAL</button>
+        </div></section>,document.body)}
+      <ScreenBoundary key="pots" name="Pot challenges" onRecover={() => { setPhase("title"); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {phase === "pots" && <Suspense fallback={<section className="expansion-screen" role="status">Loading pot challenges…</section>}><TreePots avatar={myFig.avatar} best={prof.potBest} onSave={(mode,hits)=>dispatch({type:"dojo.send",message:{send:send=>send("potDone",{mode,hits})}})} onExit={()=>setPhase("title")} /></Suspense>}
-      {phase === "finisher" && createPortal(<FinisherScene item={findItem(prof.equip.finisher)!} avatar={myFig.avatar} onDone={() => setPhase(cut.kind === "lose" ? "loserTraining" : cut.next)} />, document.body)}
+      </Suspense></ScreenBoundary>
+      <ScreenBoundary key="finisher" name="Finisher" onRecover={() => { setPhase(cut.kind === "lose" ? "loserTraining" : cut.next); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
+      {phase === "finisher" && createPortal(<FinisherScene companion={equippedFriend} item={findItem(prof.equip.finisher)!} avatar={myFig.avatar} onDone={() => setPhase(cut.kind === "lose" ? "loserTraining" : cut.next)} />, document.body)}
+      </Suspense></ScreenBoundary>
+      <ScreenBoundary key="training" name="Training" onRecover={() => { send("skipTraining"); returnToDojo(); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       <Suspense fallback={<section className="expansion-screen" role="status">Loading strength training…</section>}>
       {phase === "loserTraining" && <TrainingGame skinColor={myFig.skin} sleeveColor={myFig.color} strength={prof.training.strength} fighterName={prof.name || "Your fighter"} avatar={myFig.avatar} onDone={hits => {
         dispatch({ type: "dojo.send", message: { send: send => send("lossTrainingDone", { hits }) } });
@@ -853,6 +1059,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
       {prof.lossTrainingPending > 0 && phase === "title" && <TrainingGame skinColor={myFig.skin} sleeveColor={myFig.color} key={`pending-${prof.lossTrainingPending}`} strength={prof.training.strength} avatar={myFig.avatar} fighterName={prof.name || "Your fighter"} onDone={hits => dispatch({ type: "dojo.send", message: { send: send => send("lossTrainingDone", { hits }) } })} />}
       {trainingDue(prof) && prof.lossTrainingPending === 0 && phase === "title" && <TrainingGame skinColor={myFig.skin} sleeveColor={myFig.color} strength={prof.training.strength} avatar={myFig.avatar} onDone={hits => dispatch({ type: "dojo.send", message: { send: send => send("trainingDone", { hits }) } })} />}
       </Suspense>
+      </Suspense></ScreenBoundary>
       {(phase === "movie" || phase === "cutscene") && <CutsceneFrame key={`${phase}-${mode}-${level}-${cut.kind}`} onContinue={phase === "movie" ? () => beginIntro(level) : finishCutscene}>
       {phase === "cutscene" && mode === "rescue" && cut.kind !== "champion" && <RescueMovie k={level} kind={cut.kind} me={myFig} color={rival.color} belt={rival.belt} onDone={finishCutscene} />}
       {phase === "cutscene" && !(mode === "rescue" && cut.kind !== "champion") && <CutScene me={myFig} kind={cut.kind} dojo={mode==='ladder'?level:Math.max(0,cinematicOpponentIndex(rival.name))} color={rival.color} belt={rival.belt} onDone={finishCutscene} />}
@@ -864,7 +1071,7 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
           <div style={{ fontSize: 18, letterSpacing: 4, color: "#f1c40f" }}>{mode === "rescue" ? `SAVE THE ${(RESCUES[level] ?? RESCUES[0]!).dojo.toUpperCase()}` : mode === "tower" ? `FLOOR ${level + 1}` : mode === "daily" ? "DAILY CHALLENGE" : `MATCH ${level + 1}`}: {rival.title.toUpperCase()}</div>
           <div style={{ fontSize: 48 }}>{rival.name}</div>
           <div style={{ fontSize: 22, fontStyle: "italic" }}>“{rival.intro}”</div>
-          <div style={{ fontSize: 16, opacity: 0.8 }}>{rival.blurb}</div>
+          <div style={{ fontSize: 16, opacity: 0.8 }}>{tellDescription(rival)}</div>
         </div>
       )}
       {phase === "matchEnd" && (
@@ -923,16 +1130,37 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
         </div>, document.body
       )}
       {['intro','choose','clashIntro','clash','reveal','result'].includes(phase)&&createPortal(<button type="button" className="dojo-save match-pause-control" onClick={pauseCombat}>PAUSE MATCH</button>,document.body)}
-      {combatPaused&&createPortal(<section className="expansion-screen" style={{zIndex:850}} aria-label="Match paused"><h1>MATCH PAUSED</h1><p>Your remaining choice time and pending round transitions are paused.</p><button onClick={resumeCombat}>RESUME MATCH</button><p>Leaving forfeits this match with no victory rewards. A Daily attempt is used.</p><button disabled={score.p >= WINS_NEEDED || score.r >= WINS_NEEDED} onClick={forfeitMatch}>FORFEIT & RETURN</button></section>,document.body)}
-      <button type="button" aria-label="Toggle music" className="dojo-save" style={{ position: "absolute", right: 14, bottom: 14, zIndex: 70 }} onClick={() => setMuted(m => !m)}>{muted ? "🔇" : "🔊"}</button>
+      {combatPaused&&createPortal(<section className="expansion-screen pause-dialog" style={{zIndex:850}} aria-label="Match paused"><h1>MATCH PAUSED</h1><p>Your remaining choice time and pending round transitions are paused.</p>
+        <div className="dojo-actions"><button className="dojo-primary" onClick={resumeCombat}>RESUME MATCH</button>
+        <button onClick={()=>setMuted(m=>!m)}>{muted ? "TURN MUSIC ON" : "TURN MUSIC OFF"}</button>
+        <button onClick={returnToDojo}>SAVE & EXIT</button></div>
+        <p>{score.p >= WINS_NEEDED || score.r >= WINS_NEEDED ? "This match is finished and its result is saved." : mode === "daily" ? "Forfeiting counts as a loss and uses this Daily attempt." : "Forfeiting counts as a loss with no victory rewards."}</p>
+        <button disabled={score.p >= WINS_NEEDED || score.r >= WINS_NEEDED} onClick={forfeitMatch}>FORFEIT & RETURN</button></section>,document.body)}
+      {!screen && !academyOpen && !challengeOpen && !settingsOpen && !tutorialOpen && !progressOpen && !saveOpen && !rescuePick && phase !== "movie" && phase !== "cutscene" && phase !== "finisher" && !(compact && (activeRound || phase === "intro")) && createPortal(<button type="button" aria-label="Toggle music" aria-pressed={!muted} className="dojo-save music-toggle" onClick={() => setMuted(m => !m)}>{muted ? "🔇" : "🔊"}</button>,document.body)}
+      {tutorialOpen && <Tutorial onClose={closeTutorial} onFight={tutorialFight ? () => { closeTutorial(); begin("ladder",0); } : undefined}/>}
+      {progressOpen && <ProgressPanel p={prof} onClose={()=>setProgressOpen(false)}/>}
+      {saveOpen && <ScreenBoundary name="Save & transfer" onRecover={()=>setSaveOpen(false)}><SavePanel p={prof} onClose={()=>setSaveOpen(false)}/></ScreenBoundary>}
+      {pendingStart && createPortal(<section className="expansion-screen pause-dialog" role="dialog" aria-modal="true" aria-label="Replace saved match"><h1>You have a saved match</h1><p>Starting a new match forfeits your saved match{savedMatch?.mode === "daily" ? " and uses its Daily attempt" : ""}.</p><div className="dojo-actions">
+        <button className="dojo-primary" onClick={()=>{setPendingStart(null);resumeSaved();}}>CONTINUE SAVED MATCH</button>
+        <button onClick={()=>{const next=pendingStart; if(savedMatch)forfeitSaved(savedMatch); forgetMatch(); setPendingStart(null); modeRef.current=next.m;setMode(next.m);ladderLost.current=false;setStats({rounds:0,wins:0});startMatch(next.lvl);}}>FORFEIT & START NEW</button>
+        <button onClick={()=>setPendingStart(null)}>CANCEL</button>
+      </div></section>,document.body)}
+      <ScreenBoundary key="create" name="Character creator" onRecover={() => { setScreen(null); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {screen === "create" && (
         <CreatorPanel p={prof} dispatch={dispatch} onClose={() => setScreen(null)} preview={(look) => (
           <Fighter gi={look.outfit === -1 ? equipGi : undefined} look={look.outfit === -1 && equipGi?.pattern !== undefined ? {...look,pattern:equipGi.pattern} : look} color={(look.outfit >= 0 ? OUTFIT_COLORS[look.outfit] : equipGi?.color) ?? "#2471a3"} belt="#ecf0f1" band={equipBand?.color} aura={equipAura?.color} skin={prof.equip.skin} move={null} state="idle" />
         )} />
       )}
+      </Suspense></ScreenBoundary>
+      <ScreenBoundary key="shop" name="Shop" onRecover={() => { setScreen(null); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {screen === "shop" && <ShopPanel auraPreview={color => <Fighter gi={prof.look.outfit === -1 ? equipGi : undefined} look={playerLook} color={myFig.color} belt="#ecf0f1" band={equipBand?.color} aura={color} skin={prof.equip.skin} move={null} state="idle" />} avatar={myFig.avatar} p={prof} dispatch={dispatch} onClose={() => setScreen(null)} />}
+      </Suspense></ScreenBoundary>
+      <ScreenBoundary key="friends" name="Friends" onRecover={() => { setScreen(null); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {screen === "friends" && <FriendsPanel p={prof} dispatch={dispatch} onClose={()=>setScreen(null)}/>}
+      </Suspense></ScreenBoundary>
+      <ScreenBoundary key="trophies" name="Trophies" onRecover={() => { setScreen(null); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {screen === "trophies" && <TrophiesPanel p={prof} onClose={() => setScreen(null)} />}
+      </Suspense></ScreenBoundary>
       {prof.freeBoxes > 0 && !showNotice && !screen && (phase === "matchEnd" || phase === "champion" || phase === "title") && (
         <div role="dialog" aria-modal="true" aria-label="Free victory mystery box" style={{ position: "absolute", inset: 0, zIndex: 180, background: "#130c20ee", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, color: "#fff6dc", pointerEvents: "auto", fontFamily: "Georgia, serif" }}>
           <div style={{ fontSize: 80 }}>🎁</div><h2>Victory Mystery Box!</h2>
@@ -940,9 +1168,11 @@ export function GameHud({ dispatch, profileData, boardData, boardId }: { dispatc
           <button type="button" style={btn} onClick={() => dispatch({ type: "dojo.send", message: openBoxMsg({ currency: "free" }) })}>OPEN FREE BOX</button>
         </div>
       )}
+      <ScreenBoundary key="rewards" name="Rewards" onRecover={() => { send("dismissNotice", { n: prof.last.n }); }}><Suspense fallback={createPortal(<section className="expansion-screen" role="status">Loading…</section>,document.body)}>
       {showNotice && (!screen || (screen === "shop" && prof.last.box !== "")) && (phase === "title" || phase === "matchEnd" || phase === "champion") && (
         <RewardPopup p={prof} onClose={() => dispatch({ type: "dojo.send", message: dismissNoticeMsg({ n: prof.last.n }) })} />
       )}
+      </Suspense></ScreenBoundary>
     </div>
     </div>
   );

@@ -10,9 +10,9 @@ vi.mock('./movie',()=>({CutScene:({onDone}:{onDone():void})=><button onClick={on
 let root:Root|undefined;
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 afterEach(async()=>{if(root)await act(()=>root!.unmount());root=undefined;document.body.innerHTML='';vi.restoreAllMocks();vi.useRealTimers();});
-async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());}
+async function click(text:string){const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text));expect(b,text).toBeDefined();await act(()=>b!.click());  if(document.querySelector('[aria-label="How to play"]')){    const press=async(sel:string)=>{const el=document.querySelector<HTMLButtonElement>(sel);if(el)await act(()=>el.click());};    await press('[aria-label="Tutorial paper"]');    const got=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='GOT IT');if(got)await act(()=>got.click());    const start=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='START FIRST FIGHT');if(start)await act(()=>start.click());  }  await act(async()=>{await vi.dynamicImportSettled();});}
 async function mount(){
- vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','Date','performance']});vi.spyOn(Math,'random').mockReturnValue(.1);
+ vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','Date','performance']});vi.spyOn(Math,'random').mockReturnValue(.9);
  Object.defineProperty(window,'innerWidth',{configurable:true,value:1280});Object.defineProperty(window,'innerHeight',{configurable:true,value:800});
  const dispatch=vi.fn(),profile=applyLogin(parseProfile({}),Date.now());profile.seenNotice=profile.last.n;
  const el=document.createElement('main');document.body.append(el);root=createRoot(el);
